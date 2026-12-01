@@ -61,8 +61,16 @@ receipts, so stock is not counted twice. Accounting has no "invoice from
 receipts" flow yet: entering the supplier invoice as a normal purchase
 would add the stock a second time.
 
+## 3. AC/EXP/CA clocks have no generated SKU (low priority)
+
+**Status:** open, kept just in case (owner, 2026-12-01).
+
+Today only Seiko has clocks, and Seiko clocks use the manufacturer SKU, so
+this doesn't come up. The bot still accepts a clock for any brand (`JD` /
+"clock" in the caption), on purpose. If AC/EXP/CA ever sell clocks,
+accounting has no generated-SKU pattern for them (known since 2026-11-04),
+so they would need `manufacturer_sku` typed by hand until it does.
+
 ## Resolved
 
-- **AC/EXP/CA clocks have no generated SKU in accounting** (closed
-  2026-12-01, not applicable). Only Seiko has clocks (owner, 2026-12-01),
-  and Seiko clocks use the manufacturer SKU, so the gap never comes up.
+(none yet)
