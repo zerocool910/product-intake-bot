@@ -12,8 +12,10 @@ read-only API.
 API contract (accounting side):
     GET {ACCOUNTING_API_URL}/api/intake/products?sku_prefix=AC1007SS02C02G
     Authorization: Bearer {ACCOUNTING_API_TOKEN}
-    200 -> {"products": [{"sku": "...", "name": "...", "stock_quantity": 3}, ...]}
-    Products whose sku starts with sku_prefix, case-insensitive.
+    GET {ACCOUNTING_API_URL}/api/intake/products?barcode=4901234567894
+    200 -> {"products": [{"sku": "...", "name": "...", "stock_quantity": 3, "barcode": "..."}, ...]}
+    sku_prefix: products whose sku starts with it, case-insensitive.
+    barcode: exact match (accounting 3b64937). Not unique, so several can come back.
 """
 
 from __future__ import annotations
@@ -40,6 +42,8 @@ class Product:
     sku: str
     name: str = ""
     stock_quantity: float | None = None
+    barcode: str | None = None
+    average_cost: float | None = None   # only once accounting returns it (sales gross profit)
 
 
 class ProductMaster:
@@ -49,13 +53,24 @@ class ProductMaster:
         self.timeout = timeout
 
     def by_prefix(self, prefix: str) -> list[Product]:
+        return self._get({"sku_prefix": prefix})
+
+    def by_barcode(self, code: str) -> list[Product]:
+        return self._get({"barcode": code})
+
+    def _get(self, params: dict) -> list[Product]:
         try:
-            r = httpx.get(f"{self.base_url}/api/intake/products", params={"sku_prefix": prefix},
+            r = httpx.get(f"{self.base_url}/api/intake/products", params=params,
                           headers={"Authorization": f"Bearer {self.token}", "Accept": "application/json"},
                           timeout=self.timeout)
             r.raise_for_status()
-            return [Product(sku=str(p["sku"]), name=str(p.get("name") or ""), stock_quantity=p.get("stock_quantity"))
-                    for p in r.json().get("products", [])]
+            out = []
+            for p in r.json().get("products", []):
+                cost = p.get("average_cost")
+                out.append(Product(sku=str(p["sku"]), name=str(p.get("name") or ""),
+                                   stock_quantity=p.get("stock_quantity"), barcode=p.get("barcode") or None,
+                                   average_cost=float(cost) if cost not in (None, "") else None))
+            return out
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
             # Never log the token; httpx errors carry the URL only.
             raise MasterUnavailable(f"product master lookup failed: {e}") from e

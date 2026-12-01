@@ -114,3 +114,45 @@ def test_correction_schema_keeps_the_barcode():
     from intake_bot.vision import CorrectionFields
     f = ItemFields(brand="Seiko", barcode=EAN)
     assert CorrectionFields.from_item(f).to_item().barcode == EAN
+
+
+def test_barcode_is_an_import_column_and_kept_last():
+    from intake_bot.item import LEGEND
+    assert HEADER[-1] == "barcode" and LEGEND["barcode"][3] is True
+
+
+def test_master_reads_barcode_and_cost(monkeypatch):
+    import httpx
+    from intake_bot.master import ProductMaster
+    seen = {}
+
+    def get(url, params, headers, timeout):
+        seen.update(params)
+        return httpx.Response(200, json={"products": [{"sku": "A1", "name": "n", "stock_quantity": 2,
+                                                       "barcode": EAN, "average_cost": "453150.00"}]},
+                              request=httpx.Request("GET", url))
+    monkeypatch.setattr(httpx, "get", get)
+    p = ProductMaster("https://acc.example", "t").by_barcode(EAN)[0]
+    assert seen == {"barcode": EAN} and (p.barcode, p.average_cost) == (EAN, 453150.0)
+
+
+def _master(by_barcode):
+    from types import SimpleNamespace as NS
+    from intake_bot.master import Product
+    return NS(by_prefix=lambda p: [], by_barcode=lambda c: [Product(s, stock_quantity=1) for s in by_barcode])
+
+
+def test_warns_when_barcode_is_on_another_sku(tmp_path, monkeypatch):
+    monkeypatch.setattr(botmod, "scan_barcodes", lambda images: [EAN])
+    bot, st, sheet = make_bot(tmp_path, seiko(), master=_master(["SRPX11K1"]))
+    run(bot.photo(upd(Msg(caption="Seiko 1.250.000 sku SRPD53K1 G", photo=True)), None))
+    assert f"Barcode {EAN} is already on SRPX11K1" in last()[0]
+    bot2, st2, _ = make_bot(tmp_path / "b", seiko(), master=_master(["SRPD53K1"]))
+    run(bot2.photo(upd(Msg(caption="Seiko 1.250.000 sku SRPD53K1 G", photo=True)), None))
+    assert "is already on" not in last()[0]
+
+
+def test_cek_by_barcode(tmp_path):
+    bot, st, sheet = make_bot(tmp_path, seiko(), master=_master(["SRPD53K1"]))
+    run(bot.text(upd(Msg(f"cek {EAN}")), None))
+    assert f"Barcode {EAN}" in last()[0] and "SRPD53K1" in last()[0]

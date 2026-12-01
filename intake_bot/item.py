@@ -22,7 +22,9 @@ IMPORT_COLUMNS = [
     "dial_color", "index_type", "crown_color", "ref_code", "manufacturer_sku",
     "supplied_price", "selling_price", "cost_price", "quantity", "category",
 ]
-# Bot-only audit columns, appended after the import columns.
+# Columns after the import block. All are bot info EXCEPT `barcode`, which
+# the importer reads too (it matches headers by name, so its position at the
+# end is fine; moving it would break the header of existing month tabs).
 # New columns go at the END so an existing sheet's header is a prefix of
 # this one and can be extended in place without shifting old rows.
 AUDIT_COLUMNS = ["intake_id", "logged_by", "logged_at", "photos", "preview_name", "preview_sku", "notes",
@@ -57,7 +59,7 @@ LEGEND: dict[str, tuple[str, str, str, bool]] = {
     "photo_dial_color": ("Claude", "", "Dial color seen in the photo. Info only; used for the automatic descriptor.", False),
     "photo_index_type": ("Claude", "", "Index style seen in the photo. Info only; used for the automatic descriptor.", False),
     "notes": ("Claude / bot", "", "Free notes, e.g. tag cipher seen, [replaces …], +N qty (…).", False),
-    "barcode": ("Photo scan / caption (barcode …)", "", "Barcode on the tag or box (EAN/UPC or other), decoded from the photos or typed by staff. Blank if none. Bot info until accounting imports it.", False),
+    "barcode": ("Photo scan / caption (barcode …)", "", "Barcode on the tag or box (EAN/UPC or other), decoded from the photos or typed by staff. Blank if none. Imported (accounting 3b64937): saved on a new product, fills a blank on a restock, never overwrites; a clash is a warning.", True),
     "receipt_date": ("Bot", "", "Date the goods were received (local time). Same SKU on the same date: Replace or Add qty; a later date is a new receipt.", False),
 }
 

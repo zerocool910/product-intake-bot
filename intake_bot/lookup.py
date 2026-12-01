@@ -89,8 +89,9 @@ def format_result(label: str, prefix: str, products: list | None, receipts: list
             if p.stock_quantity is not None:
                 out.append(f"   Stock: <b>{p.stock_quantity:g}</b>")
         if others:
-            out.append(f"{'Also starting with' if exact else 'In accounting'} <code>{e(prefix)}</code> "
-                       f"({len(others)}):")
+            head = (f"{'Also starting with' if exact else 'In accounting'} <code>{e(prefix)}</code>" if prefix
+                    else "In accounting")
+            out.append(f"{head} ({len(others)}):")
             for p in others[:MAX_LISTED]:
                 stock = f" — stock {p.stock_quantity:g}" if p.stock_quantity is not None else ""
                 out.append(f"• <code>{e(p.sku)}</code>{stock}")

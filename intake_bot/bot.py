@@ -21,7 +21,7 @@ from telegram.error import TimedOut
 from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes,
                           MessageHandler, filters)
 
-from .barcode import (choose as choose_barcode, from_text as barcode_from_text, looks_mistyped,
+from .barcode import (choose as choose_barcode, from_text as barcode_from_text, gtin_ok, looks_mistyped,
                       scan as scan_barcodes)
 from .caption import apply_sale_price, parse_caption
 from .catalog import Catalog
@@ -258,6 +258,13 @@ class IntakeBot:
             await msg.reply_text("Type the SKU or model after cek, e.g. <code>cek SRPD53K1</code> or "
                                  "<code>cek AC 5014</code>.", parse_mode=ParseMode.HTML)
             return
+        code, rest = barcode_from_text(query)
+        digits = re.sub(r"[\s\-]", "", query)
+        if not code and digits.isdigit() and gtin_ok(digits):
+            code, rest = digits, ""
+        if code and not rest.strip():
+            await self._lookup_barcode(msg, code)
+            return
         prefix, label, gender = build_prefix(self.catalog, query)
         if gender:
             label += f" ({gender})"
@@ -279,6 +286,21 @@ class IntakeBot:
             log.exception("Lookup: sheet history failed")
             receipts = None
         await msg.reply_text(format_result(label, prefix, products, receipts), parse_mode=ParseMode.HTML)
+
+    async def _lookup_barcode(self, msg: Message, code: str) -> None:
+        products = None
+        if self.master:
+            try:
+                products = await asyncio.to_thread(self.master.by_barcode, code)
+            except MasterUnavailable as err:
+                log.warning("Lookup: %s", err)
+        try:
+            rows = await asyncio.to_thread(self.sheet._history)
+            receipts = [r for r in rows if str(r.get("barcode", "")).upper() == code]
+        except Exception:
+            log.exception("Lookup: sheet history failed")
+            receipts = None
+        await msg.reply_text(format_result(f"Barcode {code}", "", products, receipts), parse_mode=ParseMode.HTML)
 
     async def revoke_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if await self._allowed(update):
@@ -1189,6 +1211,28 @@ class IntakeBot:
     # ---------- summary ----------
 
     async def _resolve_reference(self, intake: Intake) -> tuple[Intake, str | None, list[str]]:
+        intake, note, options = await self._resolve_reference_by_sku(intake)
+        if not options and intake.fields.barcode and self.master:
+            extra = await self._barcode_check(intake.fields.barcode, review(self.catalog, intake.fields).sku)
+            note = " ".join(x for x in (note, extra) if x) or None
+        return intake, note, options
+
+    async def _barcode_check(self, code: str, sku: str | None) -> str | None:
+        """Accounting keeps a barcode per product (not unique) and only warns on
+        clashes, so warn here first, while the tag is still in hand."""
+        try:
+            products = await asyncio.to_thread(self.master.by_barcode, code)
+        except MasterUnavailable as err:
+            log.warning("Barcode check: %s", err)
+            return None
+        others = [p.sku for p in products if not sku or p.sku.upper() != sku.upper()]
+        if not others:
+            return None
+        listed = ", ".join(f"<code>{html.escape(s)}</code>" for s in others[:5])
+        return (f"⚠️ Barcode {html.escape(code)} is already on {listed} in accounting. Same product? "
+                "Check the tag; it still imports, with a warning.")
+
+    async def _resolve_reference_by_sku(self, intake: Intake) -> tuple[Intake, str | None, list[str]]:
         """Which product is this? Returns (intake, note, options). `options`
         is non-empty when staff must pick the product (no Confirm until then).
 

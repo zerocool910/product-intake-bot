@@ -1,7 +1,7 @@
 # Accounting import columns (mirror)
 
 **Source of truth:** `globaltimecollection-accounting/docs/product-import-template.md`
-and `app/Services/ProductImportService.php` (checked at `8855f72`)
+and `app/Services/ProductImportService.php` (checked at `3b64937`)
 (the `/products-import` Excel importer). This is a copy so this repo is
 self-contained. If the accounting side changes, update this file,
 `IMPORT_COLUMNS` in `intake_bot/item.py`, and `review()` in the same file.
@@ -28,6 +28,7 @@ and cost/selling price from these columns. They are not typed in directly.
 | `cost_price` | No | SALE-only brands; optional unit cost if `quantity` seeds opening stock. |
 | `quantity` | No | Opening stock quantity (default 0), recorded as a real Purchase. |
 | `category` | No | Must match a Product Category name if given. |
+| `barcode` | No | Since `3b64937`. EAN-8/UPC-A/EAN-13/GTIN-14 digits or another 4–40 uppercase code; blank = none (not an error). Read as text. See "Barcode" below. |
 
 Rows are imported independently: a bad row is skipped and reported, and
 doesn't block the rest.
@@ -39,8 +40,22 @@ are recorded as stock receipts in accounting, not imported again.
 
 Known gaps on the accounting side (as of 2026-11-04): AC/EXP/CA **clocks**
 have no generated-SKU pattern yet, so they need `manufacturer_sku` set by
-hand. Barcode is not an import column yet: the bot records it in its own
-`barcode` column (below) so it can be imported once accounting has the field.
+hand.
+
+## Barcode (since accounting `3b64937`)
+
+`Product.barcode` is indexed but **not unique** (AC/EXP/CA colour variants
+can share a supplier barcode). New product: saved as given. Restock: fills
+a blank; the same value is a no-op; a different one keeps the existing
+value, imports anyway and is reported as a warning. A blank never clears
+one. A barcode newly saved onto a product while it's already on another
+SKU imports with a warning naming both. Warnings are reported next to
+created / restocked / skipped / failed.
+
+The bot writes `barcode` as the **last** column of the month tab (after its
+own columns): the importer matches headers by name, and keeping it last
+lets old tabs extend their header in place. It also warns staff before
+saving when the barcode is already on another SKU (API `?barcode=`).
 
 ## Read by the importer since accounting `8855f72`
 
@@ -75,8 +90,8 @@ How the bot fills the import columns (owner decisions, 2026-11-19):
 Bot-only columns after the import columns (the importer ignores them):
 `intake_id`, `logged_by`, `logged_at`, `photos`, `preview_name`,
 `preview_sku`, `notes`, `photo_dial_color`, `photo_index_type` (what
-Claude saw), `receipt_date`, `barcode` (decoded from the photos or typed;
-blank if none). The importer only reads the workbook's **active** tab, so
+Claude saw). `receipt_date` and `intake_id` are read by the importer (above),
+and so is `barcode`, which comes last. The importer only reads the workbook's **active** tab, so
 select the month tab (e.g. `Intake 2026-11`) before downloading.
 
 The bot also writes hover notes on the `Intake` header cells and a
