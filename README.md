@@ -8,6 +8,7 @@ Google Sheet in exactly the column shape the accounting app's
 
 - What it does and why: [`docs/product-intake-bot-spec.md`](docs/product-intake-bot-spec.md)
 - Output columns: [`docs/accounting-import-columns.md`](docs/accounting-import-columns.md)
+- Parked / unresolved items (mostly accounting side): [`docs/open-issues.md`](docs/open-issues.md)
 - Rules it implements: [`docs/product-naming-convention.md`](docs/product-naming-convention.md),
   [`docs/brand-pricing-reference.md`](docs/brand-pricing-reference.md)
 

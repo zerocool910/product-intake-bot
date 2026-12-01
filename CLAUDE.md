@@ -20,3 +20,5 @@ Telegram bot that turns product photos into rows for the accounting app's
   `tests/test_rules.py` using the doc's verified example. Run `python -m pytest`.
 - Deployed on an always-on VPS as a systemd service with long-polling. No
   webhook.
+- Unresolved cross-repo items are parked in `docs/open-issues.md`. Update it
+  when one is resolved (accounting commit, mirrors changed).
