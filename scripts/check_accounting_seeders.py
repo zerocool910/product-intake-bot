@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from intake_bot.catalog import Catalog  # noqa: E402
+from intake_bot.sales import SalesConfig  # noqa: E402
 
 ROW = re.compile(r"^\s*\[(.+)\],?\s*(?://.*)?$")
 
@@ -72,11 +73,18 @@ def main(repo: Path) -> int:
                      round(b.markup, 4) if b.markup is not None else None) for b in c.brands.items}
     compare("brand (code, print_code_on_tag, scheme, discounts, markup)", theirs, ours)
 
+    sales = SalesConfig.load()
+    compare("sale channel (currency)", {r[0]: (r[1],) for r in php_rows(seeders / "SaleChannelSeeder.php")},
+            {c.name: (c.currency,) for c in sales.channels.items})
+    compare("payment method", {r[0]: () for r in php_rows(seeders / "PaymentMethodSeeder.php")},
+            {p.name: () for p in sales.payments.items})
+
     if problems:
         print("\n".join(problems))
         return 1
     print(f"OK — {len(ours)} brands, {len(c.strap_types.items)} strap types, "
-          f"{len(c.colors.items)} colors, {len(c.index_types.items)} index types match.")
+          f"{len(c.colors.items)} colors, {len(c.index_types.items)} index types, "
+          f"{len(sales.channels.items)} sale channels, {len(sales.payments.items)} payment methods match.")
     return 0
 
 

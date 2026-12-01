@@ -15,7 +15,7 @@ Google Sheet in exactly the column shape the accounting app's
 ## Using it (staff)
 
 1. Send `/start` (or any message). The bot says hi and asks what to do:
-   **📦 1. Intake** or **🧰 2. Other tasks** (tap, or type 1 / 2).
+   **📦 1. Intake**, **🧾 2. Sales** or **🧰 3. Other tasks** (tap, or type 1 / 2 / 3).
 2. **Intake** opens a receiving session. Send one photo per item as below.
    A photo sent with no session open asks "Start intake & use it?".
 3. **✅ Confirm only stages** an item; nothing is written to the sheet during the
@@ -98,6 +98,50 @@ Seiko JD 250k sku QXA756W        (JD or "clock" = a clock)
 The bot replies with what it read. ❓ marks anything it wasn't sure of.
 Reply to that message to fix anything ("rubber not leather, ladies"), then
 press ✅ Confirm. ✅ only appears once nothing required is missing.
+
+## Sales and gross profit
+
+From the menu pick **🧾 2. Sales** (or `/jual`). Then send one message per
+sale, or a photo of the POS receipt. Outside sales mode, start the message
+(or the receipt photo's caption) with `jual`.
+
+```
+jual SRPD53K1 1.850.000 qris
+jual AC1007SS02C02G x2 900.000 cash
+jual 4901234567894 1.200.000 shopee id
+jual SRPD53K1 1.850.000
+AC 1044 rose gold 1.180.000
+qris 2.000.000 + cash 1.030.000
+cust Budi 0812…
+```
+
+- **Product:** Kode Barang, barcode, brand + model (+ colours), or the
+  product name as the receipt prints it. The bot finds it in accounting
+  (read-only API) and shows the exact SKU, or buttons when several fit.
+- **Price:** what the customer paid per piece. A whole-receipt discount is
+  spread over the items. **Qty** `x2` / `2pcs`, else 1.
+- **Channel** (default Outlet Toko): `ctwa`, `ctwa my`, `shopee id` / `my` /
+  `sg` / `ph`. `reseller` = Wholesale. **Payment** (default cash): `cash`
+  `bca` `mandiri` `bri` `cc` `debit` `qris` `midtrans`, split with `+`.
+  Another day: `tgl 28`. Names match the accounting seeders (`config/sales.yaml`).
+- **✅ Save writes at once** to the tab `Sales YYYY-MM` of the sale's month
+  (one row per item) and refreshes the **Profit** tab (per month and per
+  day: pieces, revenue, cost, gross profit, margin). A receipt number
+  already in the sheet asks before saving again. `revoke S2026…` removes a
+  sale.
+- Reply to the card to fix: `1 900.000`, `1 x2`, `1 SRPD53K1`,
+  `1 cost 450.000`, `hapus 2`, `tambah …`, `qris`, `shopee id`, `tgl 28`.
+
+**Gross profit** = qty × (price − unit cost), as accounting computes it
+(MDR fees not deducted). Unit cost, best first: accounting's average cost
+(once its API returns it), the HBB on the bot's latest intake row, or an
+estimate from the tag cipher in the product name (`… - DTMO` → HJB → HBB by
+the brand's discounts / markup, ±Rp1,000). A typed cost wins. No cost →
+the row is kept but left out of profit, never guessed.
+
+`laba` (today), `laba kemarin`, `laba 28`, `laba bulan ini`, `laba nov`,
+`laba 2026-11` (or `/laba …`) reply with pieces, revenue, cost, gross
+profit, margin and GP per piece.
 
 ## Changing the spreadsheet
 
@@ -235,3 +279,7 @@ Layout:
 | `intake_bot/store.py` | SQLite for pending items |
 | `intake_bot/sheet.py` | Google Sheets append and duplicate-name check |
 | `intake_bot/bot.py` | Telegram handlers |
+| `intake_bot/sales.py` | Sales: parsing, product matching, cost, gross profit |
+| `intake_bot/sales_bot.py` | Sales: Telegram flow (mixed into the bot) |
+| `intake_bot/sales_sheet.py` | Sales YYYY-MM tabs and the Profit tab |
+| `intake_bot/barcode.py` | Barcode decoding and typed barcodes |

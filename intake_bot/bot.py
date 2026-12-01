@@ -31,6 +31,7 @@ from .master import MasterUnavailable, ProductMaster, base_reference, match, par
 from .naming import decode_cipher
 from .lookup import MIN_PREFIX, build_prefix, format_result, matches_gender, parse_lookup
 from .session import END_LABEL, RECAP_LABEL, greeting, staged_recap, summary as session_summary
+from .sales_bot import SALES_HELP, SalesMixin
 from .sheet import Sheet
 from .store import Intake, Store
 from .group import (apply_change, apply_rules, count_check, descriptors_within_group, gender_from_codes,
@@ -71,7 +72,7 @@ HELP = (
 )
 
 
-class IntakeBot:
+class IntakeBot(SalesMixin):
     def __init__(self, settings: Settings, catalog: Catalog, store: Store, vision: Vision, sheet: Sheet,
                  master: ProductMaster | None = None):
         self.s, self.catalog, self.store, self.vision, self.sheet = settings, catalog, store, vision, sheet
@@ -82,11 +83,13 @@ class IntakeBot:
         self._waiting: dict[tuple[int, int], list[Message]] = {}  # photos sent with no session open
         self._pending_sheet: dict[int, tuple[str, str | None]] = {}  # admin's /sheet fresh|new awaiting a tap
         self.tz = ZoneInfo(getattr(settings, "timezone", "Asia/Jakarta"))
+        self._init_sales()
 
     # ---------- menu and intake sessions ----------
 
     MENU = InlineKeyboardMarkup([[InlineKeyboardButton("📦 1. Intake", callback_data="menu:intake"),
-                                  InlineKeyboardButton("🧰 2. Other tasks", callback_data="menu:other")]])
+                                  InlineKeyboardButton("🧾 2. Sales", callback_data="menu:sales"),
+                                  InlineKeyboardButton("🧰 3. Other tasks", callback_data="menu:other")]])
     SESSION_KEYS = ReplyKeyboardMarkup([[RECAP_LABEL, END_LABEL]], resize_keyboard=True, is_persistent=True)
 
     def _other_tasks(self, user) -> str:
@@ -98,6 +101,11 @@ class IntakeBot:
             "and what the bot has received. Add L / G to filter AC/EXP/CA models.",
             "🗑 <code>revoke &lt;id&gt;</code> (/revoke, batal) — undo a saved item or a whole group, using the id "
             "from its confirmation (e.g. 20261125-8a6b15, or …-3 for one watch).",
+            "🧾 <code>jual SRPD53K1 1.850.000 qris</code> — record a sale any time (or 🧾 Sales in the menu, "
+            "then just type sales or send receipt photos).",
+            "📊 <code>laba</code> / <code>laba kemarin</code> / <code>laba 28</code> / <code>laba bulan ini</code> "
+            "(/laba) — pieces sold, revenue, cost and gross profit.",
+            "🗑 <code>revoke S20261201-ab12cd</code> — remove a saved sale.",
             "🗂 /sheet — which spreadsheet the bot writes to, with a link.",
             "❔ <code>?</code> or <code>help</code> — what the marks in a summary mean.",
             "🏠 /start or /menu — this menu.",
@@ -120,6 +128,7 @@ class IntakeBot:
         await message.reply_text(greeting(first_name), parse_mode=ParseMode.HTML, reply_markup=self.MENU)
 
     async def _start_intake(self, message: Message, user) -> None:
+        self.sales_store.set_mode(message.chat_id, user.id, None)
         session = self.store.start_session(message.chat_id, user.id, user.full_name)
         started = datetime.fromisoformat(session.started_at).astimezone(self.tz)
         await message.reply_text(
@@ -187,6 +196,9 @@ class IntakeBot:
             if rest in ("intake", "intake_use"):
                 await query.edit_message_reply_markup(None)
                 await self._start_intake(message, user)
+            elif rest == "sales":
+                await query.edit_message_reply_markup(None)
+                await self._start_sales(message, user)
             elif rest == "other":
                 await message.reply_text(self._other_tasks(user), parse_mode=ParseMode.HTML,
                                          reply_markup=self.MENU)
@@ -240,7 +252,10 @@ class IntakeBot:
         if not await self._allowed(update):
             return
         msg, user = update.effective_message, update.effective_user
-        if self.store.active_session(msg.chat_id, user.id):
+        if self._in_sales_mode(msg.chat_id, user.id):
+            await msg.reply_text(f"🧾 Sales mode is on.\n\n{SALES_HELP}\n\nTap <b>⏹ End sales</b> when you're done.",
+                                 parse_mode=ParseMode.HTML, reply_markup=self.SALES_KEYS)
+        elif self.store.active_session(msg.chat_id, user.id):
             await msg.reply_text(f"📦 Your intake session is still open.\n\n{HELP}\n\n"
                                  f"Tap <b>{END_LABEL}</b> when you're done.",
                                  parse_mode=ParseMode.HTML, reply_markup=self.SESSION_KEYS)
@@ -301,6 +316,19 @@ class IntakeBot:
             log.exception("Lookup: sheet history failed")
             receipts = None
         await msg.reply_text(format_result(f"Barcode {code}", "", products, receipts), parse_mode=ParseMode.HTML)
+
+    async def sales_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if await self._allowed(update):
+            await self._start_sales(update.effective_message, update.effective_user)
+
+    async def laba_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if await self._allowed(update):
+            text = "laba " + " ".join(context.args or [])
+            await self._sale_text(update.effective_message, update.effective_user, text.strip())
+
+    async def end_sales_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if await self._allowed(update):
+            await self._end_sales(update.effective_message, update.effective_user)
 
     async def revoke_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if await self._allowed(update):
@@ -517,6 +545,9 @@ class IntakeBot:
 
     async def _photos_in(self, messages: list[Message]) -> None:
         first = messages[0]
+        if self._photos_are_sale(messages):
+            await self._sale_from_photos(messages)
+            return
         session = self.store.active_session(first.chat_id, first.from_user.id)
         if session:
             await self._process(messages, session.id)
@@ -572,6 +603,9 @@ class IntakeBot:
         if typed == END_LABEL or typed.lower() in ("/end", "end intake", "selesai"):
             await self._end_requested(msg, user)
             return
+        if m := re.match(r"^/?(?:revoke|batal|cabut|undo)\s+(s\d{8}-[0-9a-f]{6})$", typed, re.I):
+            await self._sale_revoke_request(msg, "S" + m.group(1)[1:].lower())
+            return
         if m := re.match(r"^/?(?:revoke|batal|cabut|undo)\s+(\d{8}-[0-9a-f]{6}(?:-\d{1,2})?)$", typed, re.I):
             await self._revoke_request(msg, m.group(1).lower())
             return
@@ -587,8 +621,13 @@ class IntakeBot:
         if not session and typed.lower() in ("1", "intake", "1. intake"):
             await self._start_intake(msg, user)
             return
-        if not session and typed.lower() in ("2", "other", "other tasks"):
+        if not session and typed.lower() in ("2", "sales", "jual", "2. sales"):
+            await self._start_sales(msg, user)
+            return
+        if not session and typed.lower() in ("3", "other", "other tasks"):
             await msg.reply_text(self._other_tasks(user), parse_mode=ParseMode.HTML, reply_markup=self.MENU)
+            return
+        if await self._sale_text(msg, user, typed):
             return
         group = None
         if msg.reply_to_message:
@@ -638,6 +677,9 @@ class IntakeBot:
             return
         if query.data.startswith("sh:"):
             await self._sheet_button(query, update.effective_user)
+            return
+        if query.data.startswith("sl:"):
+            await self._sale_button(query, update.effective_user)
             return
         if query.data.startswith("rv:"):
             await self._revoke_button(query, update.effective_user)
@@ -1445,7 +1487,10 @@ def build_application(settings: Settings) -> Application:
         from telegram import BotCommand
         try:
             await application.bot.set_my_commands([
-                BotCommand("start", "Menu: intake or other tasks"),
+                BotCommand("start", "Menu: intake, sales or other tasks"),
+                BotCommand("jual", "Sales mode: record sales / receipt photos"),
+                BotCommand("laba", "Gross profit: /laba, /laba kemarin, /laba bulan ini"),
+                BotCommand("endsales", "End sales mode"),
                 BotCommand("rekap", "Recap of this intake session"),
                 BotCommand("end", "End intake and write to the sheet"),
                 BotCommand("cek", "Check a SKU or model, e.g. /cek AC 5014"),
@@ -1467,6 +1512,9 @@ def build_application(settings: Settings) -> Application:
     app.add_handler(CommandHandler(["revoke", "batal"], bot.revoke_command))
     app.add_handler(CommandHandler(["rekap", "recap", "staged"], bot.recap_command))
     app.add_handler(CommandHandler(["sheet", "file"], bot.sheet_command))
+    app.add_handler(CommandHandler(["jual", "sales"], bot.sales_command))
+    app.add_handler(CommandHandler(["laba", "profit"], bot.laba_command))
+    app.add_handler(CommandHandler(["endsales"], bot.end_sales_command))
     app.add_handler(MessageHandler(filters.PHOTO, bot.photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, bot.text))
     app.add_handler(CallbackQueryHandler(bot.button))

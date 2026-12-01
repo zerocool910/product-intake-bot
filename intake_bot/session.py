@@ -16,8 +16,9 @@ def greeting(first_name: str | None) -> str:
     who = f" {html.escape(first_name)}" if first_name else ""
     return (f"Hi{who}! 👋 What do you want to do?\n\n"
             "1. 📦 <b>Intake</b>: receive stock (photo → check → save to the sheet)\n"
-            "2. 🧰 <b>Other tasks</b>\n\n"
-            "Tap a button, or type 1 or 2.")
+            "2. 🧾 <b>Sales</b>: record what's sold (type it or photo the receipt) → gross profit\n"
+            "3. 🧰 <b>Other tasks</b>\n\n"
+            "Tap a button, or type 1, 2 or 3.")
 
 
 def _local(ts: str, tz: ZoneInfo) -> datetime:

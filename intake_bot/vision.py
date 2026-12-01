@@ -121,6 +121,58 @@ class PhotoBatch(BaseModel):
     notes: str
 
 
+class ReceiptLineRead(BaseModel):
+    name: str            # item text exactly as printed, joined across wrapped lines
+    qty: int
+    unit_price: float
+    line_total: float
+
+
+class PaymentRead(BaseModel):
+    method: str          # as printed: Tunai, QRIS, Debit BCA …
+    amount: float
+
+
+class ReceiptRead(BaseModel):
+    """No nullables: "" / 0 mean not on the receipt."""
+
+    is_receipt: bool
+    store: str
+    receipt_no: str
+    date: str            # YYYY-MM-DD
+    time: str            # HH:MM
+    customer: str
+    cashier: str
+    lines: list[ReceiptLineRead]
+    subtotal: float
+    discount: float
+    grand_total: float
+    payments: list[PaymentRead]
+    handwritten: str     # pen marks added on the paper
+    notes: str
+
+
+RECEIPT_SYSTEM = """You copy sales receipts from a watch shop in Indonesia into structured fields. \
+Copy, don't interpret: product matching, cost and profit are worked out later by code.
+
+- is_receipt: false if the photo isn't a sales receipt / nota (then leave the rest empty).
+- store: the shop name printed at the top.
+- receipt_no: the transaction number (e.g. 2026082900001). "" if none.
+- date: YYYY-MM-DD. Indonesian months: Jan, Feb, Mar, Apr, Mei, Jun, Jul, Agu/Agt, Sep, Okt, Nov, Des. time: HH:MM (24 h).
+- customer: after "Pelanggan" exactly as printed. cashier: after "Karyawan"/"Kasir".
+- lines: one per item. name: the item text exactly as printed, joined into one line if it wraps \
+(e.g. "AC 2682 MS ROSE GOLD Bd ROSE GOLD Dial WHT. L - DTMO"); keep codes like "- DTMO" at the end. \
+qty and unit_price from the "1 x Rp1.000.000" line; line_total from the right column.
+- Amounts are Rupiah as plain numbers: Rp1.000.000 -> 1000000 (dots are thousands separators).
+- discount: any discount line (Diskon/Potongan) as a positive number, else 0.
+- payments: each payment line with its amount, method as printed ("Tunai" means cash). \
+Leave out "Kembali"/change lines.
+- handwritten: pen writing added on the receipt (numbers, codes), exactly as written; "" if none. \
+Don't use it for any other field.
+- notes: anything unclear (a digit you can't read, a torn edge), one short line. "Cetak Ulang" means a reprint: say so.
+"""
+
+
 @dataclass
 class PhotoResult:
     count: int
@@ -181,12 +233,13 @@ class Vision:
         self.model = model
         self.client = client or anthropic.Anthropic()
 
-    def _parse(self, content: list, effort: str, schema: type[BaseModel]):
+    def _parse(self, content: list, effort: str, schema: type[BaseModel], system: str | None = None):
         try:
             response = self.client.beta.messages.parse(
                 model=self.model,
                 max_tokens=16000,
-                system=[{"type": "text", "text": _system(self.catalog), "cache_control": {"type": "ephemeral"}}],
+                system=[{"type": "text", "text": system or _system(self.catalog),
+                         "cache_control": {"type": "ephemeral"}}],
                 messages=[{"role": "user", "content": content}],
                 output_format=schema,
                 output_config=_effort_config(effort),
@@ -232,6 +285,20 @@ class Vision:
         return PhotoResult(count=max(batch.count, len(items)), count_sure=batch.count_sure and batch.count == len(items),
                            items=items or [ItemFields(notes="No item recognised in the photo.")],
                            notes=batch.notes)
+
+    def read_receipt(self, images: list[tuple[bytes, str]], caption: str | None) -> "ReceiptRead":
+        """Copy a sales receipt (POS printout or handwritten nota) into fields.
+        Matching the products, cost and profit are done in code (sales.py)."""
+        content: list = []
+        for data, media_type in images:
+            content.append({"type": "image", "source": {
+                "type": "base64", "media_type": media_type,
+                "data": base64.standard_b64encode(data).decode("ascii")}})
+        text = "Copy this sales receipt."
+        if caption:
+            text += f"\nStaff caption: {caption}"
+        content.append({"type": "text", "text": text})
+        return self._parse(content, effort="medium", schema=ReceiptRead, system=RECEIPT_SYSTEM)
 
     def propose(self, images: list[tuple[bytes, str]], caption: str | None) -> ItemFields:
         """images: (bytes, media_type) pairs, all of the same item."""

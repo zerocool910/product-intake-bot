@@ -28,7 +28,8 @@ class FakeWorksheet:
         pass
 
     def get_all_records(self, expected_headers=None):
-        return [dict(zip(HEADER, r)) for r in self.rows[1:]]
+        head = self.rows[0] if self.rows else HEADER
+        return [dict(zip(head, r)) for r in self.rows[1:]]
 
     def append_row(self, values, value_input_option=None):
         self.rows.append(list(values))
@@ -51,10 +52,13 @@ class FakeWorksheet:
         row, col = a1_to_rowcol(range_name)
         while len(self.rows) < row:
             self.rows.append([""] * len(HEADER))
-        if len(values[0]) > 1:
-            self.rows[row - 1] = list(values[0])
-        else:
+        if len(values) == 1 and len(values[0]) == 1:
             self.rows[row - 1][col - 1] = values[0][0]
+            return
+        for i, v in enumerate(values):
+            while len(self.rows) < row + i:
+                self.rows.append([""] * len(HEADER))
+            self.rows[row - 1 + i] = list(v)
 
 
 class FakeBook:

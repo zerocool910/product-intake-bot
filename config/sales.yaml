@@ -1,0 +1,33 @@
+# Sales channels and payment methods. Names must match the accounting app's
+# SaleChannelSeeder / PaymentMethodSeeder (checked by
+# scripts/check_accounting_seeders.py). `aliases` are what staff type or what
+# a receipt prints; longest match wins, case-insensitive.
+
+default_channel: Outlet Toko
+default_payment: Cash     # used when a typed sale names no payment (shown as "default")
+
+channels:
+  - {name: Outlet Toko, currency: null, aliases: [toko, outlet, offline, store, global time, toko global time]}
+  - {name: CTWA, currency: null, aliases: [ctwa, wa, whatsapp]}
+  - {name: CTWA (Malaysia), currency: MYR, aliases: [ctwa my, ctwa malaysia, wa my]}
+  - {name: Shopee Indonesia, currency: null, aliases: [shopee, shopee id, shopee indo, shopee indonesia]}
+  - {name: Shopee Malaysia, currency: MYR, aliases: [shopee my, shopee malaysia]}
+  - {name: Shopee Singapore, currency: SGD, aliases: [shopee sg, shopee singapore]}
+  - {name: Shopee Philippines, currency: PHP, aliases: [shopee ph, shopee philippines]}
+
+payment_methods:
+  - {name: Cash, aliases: [cash, tunai, kas, uang tunai]}
+  - {name: Bank Transfer BCA, aliases: [bca, tf bca, transfer bca, trf bca]}
+  - {name: Bank Transfer Mandiri, aliases: [mandiri, tf mandiri, transfer mandiri, trf mandiri]}
+  - {name: Bank Transfer BRI, aliases: [bri, tf bri, transfer bri, trf bri]}
+  - {name: Credit Card, aliases: [cc, credit card, kartu kredit, kredit]}
+  - {name: Debit Card, aliases: [debit, debet, kartu debit, debit card]}
+  - {name: QRIS, aliases: [qris, qr]}
+  - {name: Midtrans, aliases: [midtrans]}
+
+# Customer category -> accounting transaction category (Wholesale / Retail / Others).
+categories:
+  - {name: Retail, aliases: [retail, ecer, eceran]}
+  - {name: Wholesale, aliases: [reseller, grosir, wholesale]}
+  - {name: Others, aliases: [others, lainnya]}
+default_category: Retail

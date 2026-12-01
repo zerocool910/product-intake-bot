@@ -18,6 +18,11 @@ Telegram bot that turns product photos into rows for the accounting app's
 - Every rule in `docs/product-naming-convention.md` or
   `docs/brand-pricing-reference.md` that the code implements has a test in
   `tests/test_rules.py` using the doc's verified example. Run `python -m pytest`.
+- **Sales** (`sales.py`, `sales_bot.py`, `sales_sheet.py`) write only to the
+  `Sales YYYY-MM` / `Profit` tabs. Gross profit = qty × (price − unit cost),
+  as accounting's `SaleItem::grossProfit()`. Claude only copies the receipt;
+  matching, cost and profit are code. Channels / payment methods live in
+  `config/sales.yaml` and mirror the accounting seeders.
 - Deployed on an always-on VPS as a systemd service with long-polling. No
   webhook.
 - Unresolved cross-repo items are parked in `docs/open-issues.md`. Update it

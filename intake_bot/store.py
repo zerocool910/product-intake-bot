@@ -33,6 +33,25 @@ CREATE TABLE IF NOT EXISTS sessions (
     started_at  TEXT NOT NULL,
     ended_at    TEXT
 );
+CREATE TABLE IF NOT EXISTS sales (
+    id          TEXT PRIMARY KEY,       -- S20261201-ab12cd
+    chat_id     INTEGER NOT NULL,
+    user_id     INTEGER NOT NULL,
+    user_name   TEXT NOT NULL,
+    status      TEXT NOT NULL,          -- pending | saved | cancelled | revoked
+    data        TEXT NOT NULL,          -- sales.Sale JSON
+    message_id  INTEGER,                -- bot's latest sale card
+    tab         TEXT,                   -- Sales YYYY-MM it was written to
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS modes (
+    chat_id     INTEGER NOT NULL,       -- "sales": photos are receipts, texts with a price are sales
+    user_id     INTEGER NOT NULL,
+    mode        TEXT NOT NULL,
+    started_at  TEXT NOT NULL,
+    PRIMARY KEY (chat_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS groups (
     id            TEXT PRIMARY KEY,     -- several items from one photo
     chat_id       INTEGER NOT NULL,
@@ -273,3 +292,75 @@ class Store:
                       fields=ItemFields.model_validate_json(row["fields"]),
                       photos=json.loads(row["photos"]), message_id=row["message_id"],
                       created_at=row["created_at"], **extra)
+
+
+@dataclass
+class SaleRecord:
+    id: str
+    chat_id: int
+    user_id: int
+    user_name: str
+    status: str
+    sale: "Sale"
+    message_id: int | None
+    tab: str | None
+    created_at: str
+
+
+class SalesStore:
+    """Sales and the per-user sales mode, in the same SQLite file."""
+
+    def __init__(self, store: Store):
+        self.db = store.db
+
+    def create(self, chat_id: int, user_id: int, user_name: str, sale: "Sale") -> SaleRecord:
+        now = _now()
+        self.db.execute("INSERT INTO sales (id, chat_id, user_id, user_name, status, data, created_at, updated_at) "
+                        "VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)",
+                        (sale.id, chat_id, user_id, user_name, sale.model_dump_json(), now, now))
+        self.db.commit()
+        return self.get(sale.id)
+
+    def get(self, sale_id: str) -> SaleRecord | None:
+        row = self.db.execute("SELECT * FROM sales WHERE id = ?", (sale_id,)).fetchone()
+        return self._row(row) if row else None
+
+    def by_message(self, chat_id: int, message_id: int) -> SaleRecord | None:
+        row = self.db.execute("SELECT * FROM sales WHERE chat_id = ? AND message_id = ?",
+                              (chat_id, message_id)).fetchone()
+        return self._row(row) if row else None
+
+    def latest_pending(self, chat_id: int, user_id: int) -> SaleRecord | None:
+        row = self.db.execute("SELECT * FROM sales WHERE chat_id = ? AND user_id = ? AND status = 'pending' "
+                              "ORDER BY created_at DESC, rowid DESC LIMIT 1", (chat_id, user_id)).fetchone()
+        return self._row(row) if row else None
+
+    def update(self, sale_id: str, *, sale: "Sale | None" = None, status: str | None = None,
+               message_id: int | None = None, tab: str | None = None) -> None:
+        sets, args = ["updated_at = ?"], [_now()]
+        for col, val in (("data", sale.model_dump_json() if sale else None), ("status", status),
+                         ("message_id", message_id), ("tab", tab)):
+            if val is not None:
+                sets.append(f"{col} = ?")
+                args.append(val)
+        self.db.execute(f"UPDATE sales SET {', '.join(sets)} WHERE id = ?", (*args, sale_id))
+        self.db.commit()
+
+    def mode(self, chat_id: int, user_id: int) -> str | None:
+        row = self.db.execute("SELECT mode FROM modes WHERE chat_id = ? AND user_id = ?", (chat_id, user_id)).fetchone()
+        return row["mode"] if row else None
+
+    def set_mode(self, chat_id: int, user_id: int, mode: str | None) -> None:
+        if mode is None:
+            self.db.execute("DELETE FROM modes WHERE chat_id = ? AND user_id = ?", (chat_id, user_id))
+        else:
+            self.db.execute("INSERT OR REPLACE INTO modes (chat_id, user_id, mode, started_at) VALUES (?, ?, ?, ?)",
+                            (chat_id, user_id, mode, _now()))
+        self.db.commit()
+
+    @staticmethod
+    def _row(row: sqlite3.Row) -> SaleRecord:
+        from .sales import Sale
+        return SaleRecord(id=row["id"], chat_id=row["chat_id"], user_id=row["user_id"], user_name=row["user_name"],
+                          status=row["status"], sale=Sale.model_validate_json(row["data"]),
+                          message_id=row["message_id"], tab=row["tab"], created_at=row["created_at"])

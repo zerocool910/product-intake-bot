@@ -5,7 +5,36 @@ side (zerocool910/globaltimecollection-accounting). When one is resolved,
 note the accounting commit, update the mirrors the item names and move it
 to "Resolved" at the bottom.
 
-## 1. Purchase invoice made from receipts
+## 1. Sales: unit cost from accounting
+
+**Status:** open, accounting side (2026-12-01).
+
+The bot logs sales with gross profit (`Sales YYYY-MM` tabs, Profit tab,
+`laba`). Accounting snapshots `average_cost` as each sale item's cost, but
+`GET /api/intake/products` returns no cost, so the bot falls back to its own
+intake HBB or an estimate from the tag cipher. Ask accounting to add
+`average_cost` (and `cost_price` for untracked products) to that response;
+the bot reads `average_cost` already and then prefers it.
+
+## 2. Sales entered twice (bot and accounting)
+
+**Status:** open, decide with the owner.
+
+Accounting records sales in its own form (stock out, payments, MDR). The
+bot's sales rows are not imported anywhere yet, so a sale logged in the bot
+must still be entered in accounting. Options: a `/sales-import` in
+accounting that reads the bot's Sales tab (sale_id as the dedupe key, like
+intake_id), or keep the bot as a profit view only.
+
+## 3. Foreign-currency channels
+
+**Status:** open.
+
+CTWA (Malaysia) and Shopee MY / SG / PH settle in MYR / SGD / PHP. The bot
+takes prices in Rupiah only, so staff must type the IDR amount for those
+sales; accounting's FX gain is not reflected in the bot's profit.
+
+## 4. Purchase invoice made from receipts
 
 **Status:** open on the accounting side.
 
@@ -15,7 +44,7 @@ receipts, so stock is not counted twice. Accounting has no "invoice from
 receipts" flow yet: entering the supplier invoice as a normal purchase
 would add the stock a second time.
 
-## 2. AC/EXP/CA clocks have no generated SKU (low priority)
+## 5. AC/EXP/CA clocks have no generated SKU (low priority)
 
 **Status:** open, kept just in case (owner, 2026-12-01).
 
