@@ -29,10 +29,12 @@ def split_caption(caption: ItemFields) -> tuple[ItemFields, int | None]:
 
 def parse_command(text: str) -> tuple[str, int | None, str] | None:
     """'3 dial black' -> ('item', 3, 'dial black'); 'semua L' -> ('all', None, 'L');
-    'hapus 5' -> ('remove', 5, ''); a bare gender ('L') -> ('all', None, 'L')."""
+    'hapus 5' -> ('remove', 5, ''); 'tukar 1 2' -> ('swap', [1, 2], ''); a bare gender ('L') -> ('all', None, 'L')."""
     t = " ".join(text.split())
     if m := re.match(r"^(?:hapus|remove|hps|delete)\s+(\d+)$", t, re.I):
         return "remove", int(m.group(1)), ""
+    if m := re.match(r"^(?:tukar|swap|ganti)\s+(\d{1,2})\s*[,+&\s]\s*(\d{1,2})$", t, re.I):
+        return "swap", [int(m.group(1)), int(m.group(2))], ""
     if m := re.match(r"^(?:semua|all|semuanya)\s+(.+)$", t, re.I):
         return "all", None, m.group(1)
     if m := re.match(r"^(\d{1,2}(?:\s*[,+&]\s*\d{1,2})+)\s+(.+)$", t):     # "1,3 1.900.000"
@@ -163,12 +165,16 @@ _FULL = re.compile(r"^(?:full|all|semua|serba)\s+", re.I)
 _TWO_TONE = re.compile(r"^(?:two[\s-]?tone|kombi|combi|dt)\b", re.I)
 
 
+_DIAL_LINE = re.compile(r"(?<!\w)dial\s+([A-Za-z][A-Za-z ]*?)(?=\s+(?:\d|G/L\b|G\b|L\b|A\b|gents\b|ladies\b|unisex\b)|\s*$)", re.I)
+
+
 class VariantRule:
     def __init__(self, line: str, colors: list[str], full: bool, two_tone: bool, fields: ItemFields,
                  problem: str | None = None, read_as: list[str] | None = None):
         self.line, self.colors, self.full, self.two_tone, self.fields = line, colors, full, two_tone, fields
         self.problem = problem          # e.g. an unreadable price: items it matches are flagged
         self.read_as = read_as or []    # typo corrections, e.g. "'Rose Golf' read as Rose Gold"
+        self.dial = False               # a "<brand> <ref> dial <colour> <gender> <price>" line: one watch each
 
     def matches(self, f: ItemFields) -> int:
         """0 = no; higher = more specific (full colour > two-tone > case > strap)."""
@@ -233,6 +239,18 @@ def split_variant_lines(catalog: Catalog, caption: str | None, parse) -> tuple[s
         head = re.split(r"(?<!\w)(?:\d|G/L\b|G\b|L\b|A\b|gents\b|ladies\b|unisex\b)", rest, maxsplit=1)[0]
         colors, read_as, unknown = ([], [], []) if two_tone else _read_colors(catalog, head)
         fields = parse(catalog, line)
+        if (dm := _DIAL_LINE.search(line)) and (fields.gender or fields.supplied_price is not None
+                                                or fields.selling_price is not None):
+            dial_colors, dial_read, dial_unknown = _read_colors(catalog, dm.group(1))
+            if dial_colors:
+                data = fields.model_dump(exclude_unset=True)
+                for k in ("strap_type", "strap_color", "case_color"):
+                    data.pop(k, None)
+                data["dial_color"] = dial_colors[0]
+                rule = VariantRule(line, dial_colors[:1], False, False, ItemFields(**data), None, dial_read)
+                rule.dial = True
+                rules.append(rule)
+                continue
         bad = [t for t in _NUMBERISH.findall(line) if parse_price(t) is None and len(re.sub(r"\D", "", t)) >= 4]
         has_values = (fields.supplied_price is not None or fields.selling_price is not None or fields.gender
                       or bad)
@@ -256,6 +274,14 @@ def split_variant_lines(catalog: Catalog, caption: str | None, parse) -> tuple[s
 def apply_rules(items: list[ItemFields], rules: list[VariantRule]) -> tuple[list[ItemFields], dict[int, str]]:
     """Each item gets the values of its most specific matching rule.
     Returns (items, {index: problem}) for items no rule (or two equal rules) matched."""
+    dial_rules = [r for r in rules if r.dial]
+    if dial_rules:
+        rules = [r for r in rules if not r.dial]
+        items, problems = _apply_dial_rules(items, dial_rules)
+        if not rules:
+            return items, problems
+        items, more = apply_rules(items, rules)
+        return items, {**more, **problems}
     out, problems = [], {}
     for i, f in enumerate(items):
         scored = sorted(((r.matches(f), n) for n, r in enumerate(rules)), reverse=True)
@@ -274,3 +300,93 @@ def apply_rules(items: list[ItemFields], rules: list[VariantRule]) -> tuple[list
             if rule.problem:
                 problems[i] = rule.problem
     return out, problems
+
+
+def _apply_dial_rules(items: list[ItemFields], rules: list[VariantRule]) -> tuple[list[ItemFields], dict[int, str]]:
+    """Caption lines like "AC 1007LD dial black L 950.000" give one watch each,
+    in caption order = the photo's order (top to bottom, left to right). The
+    caption wins over what Claude saw: a watch whose seen dial colour differs
+    from its line is flagged, not moved. When every watch's dial colour is
+    known and the lines' colours are the same set, the lines go to the watches
+    of that colour instead (in order within a colour)."""
+    low = lambda x: (x or "").lower()
+    problems: dict[int, str] = {}
+    pairs: dict[int, VariantRule] = {}
+    seen = [low(f.photo_dial_color) for f in items]
+    wanted = [low(r.colors[0]) for r in rules]
+    if len(rules) == len(items):
+        if all(seen) and sorted(seen) == sorted(wanted) and seen != wanted:
+            queues = {c: [r for r in rules if low(r.colors[0]) == c] for c in set(wanted)}
+            for i, c in enumerate(seen):
+                pairs[i] = queues[c].pop(0)
+        else:
+            pairs = dict(enumerate(rules))
+            for i, r in pairs.items():
+                if seen[i] and seen[i] != low(r.colors[0]):
+                    problems[i] = (f"the photo shows a {items[i].photo_dial_color} dial but its caption line says "
+                                   f"\"{r.line}\": check the order")
+    else:
+        for c in set(wanted):
+            idx = [i for i, s in enumerate(seen) if s == c]
+            lines = [r for r in rules if low(r.colors[0]) == c]
+            if len(idx) == len(lines):
+                pairs.update(zip(idx, lines))
+            else:
+                for i in idx:
+                    problems[i] = (f"{len(idx)} {c} dial watch(es) in the photo but {len(lines)} caption "
+                                   f"line(s) for {c}")
+        for i in range(len(items)):
+            if i not in pairs and i not in problems:
+                problems[i] = "no caption line for this watch (lines: %d, watches: %d)" % (len(rules), len(items))
+    out = []
+    for i, f in enumerate(items):
+        out.append(f.merged(pairs[i].fields) if i in pairs else f)
+    return out, problems
+
+
+# Case diameters in mm. Seen in a photo they are only approximate: sizes are
+# judged against each other first, absolute numbers second.
+GENTS_MIN_MM, LADIES_MAX_MM = 38, 34
+SIZE_SPREAD_MM = 4
+
+
+def gender_from_size(items: list[ItemFields]) -> dict[int, str]:
+    """{index: 'Gents'|'Ladies'} for watches without a gender, from the
+    estimated diameters (photo_size_mm). Relative when the photo has watches
+    of clearly different size (bigger half Gents, smaller half Ladies);
+    otherwise absolute (>= 38 mm Gents, <= 34 mm Ladies). Nothing in between."""
+    sized = [(i, f.photo_size_mm) for i, f in enumerate(items) if f.photo_size_mm]
+    if not sized:
+        return {}
+    sizes = [s for _, s in sized]
+    out: dict[int, str] = {}
+    if max(sizes) - min(sizes) >= SIZE_SPREAD_MM:
+        mid = (max(sizes) + min(sizes)) / 2
+        for i, s in sized:
+            if not items[i].gender and s != mid:
+                out[i] = "Gents" if s > mid else "Ladies"
+        return out
+    for i, s in sized:
+        if not items[i].gender:
+            if s >= GENTS_MIN_MM:
+                out[i] = "Gents"
+            elif s <= LADIES_MAX_MM:
+                out[i] = "Ladies"
+    return out
+
+
+def size_check(items: list[ItemFields]) -> dict[int, str]:
+    """Warnings {index: text} where a Gents watch looks smaller than a Ladies
+    one in the same photo (so the caption's order may be off). Only when both
+    genders are present and both estimates exist; the caption still wins."""
+    gents = [(i, f.photo_size_mm) for i, f in enumerate(items) if f.gender == "Gents" and f.photo_size_mm]
+    ladies = [(i, f.photo_size_mm) for i, f in enumerate(items) if f.gender == "Ladies" and f.photo_size_mm]
+    out: dict[int, str] = {}
+    for gi, gs in gents:
+        for li, ls in ladies:
+            if ls - gs >= 3:
+                out[gi] = (f"Gents but looks smaller (~{gs} mm) than item {li + 1} (Ladies, ~{ls} mm): "
+                           f"check the caption order, or \"tukar {min(gi, li) + 1} {max(gi, li) + 1}\"")
+                out[li] = (f"Ladies but looks bigger (~{ls} mm) than item {gi + 1} (Gents, ~{gs} mm): "
+                           f"check the caption order, or \"tukar {min(gi, li) + 1} {max(gi, li) + 1}\"")
+    return out

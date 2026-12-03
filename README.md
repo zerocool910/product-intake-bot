@@ -62,6 +62,21 @@ Seiko JD 250k sku QXA756W        (JD or "clock" = a clock)
   save until the pieces match the caption total, or staff confirm the count.
   Gender is proposed from the model's existing products, else asked once.
   For AC/EXP/CA the model number after the brand is the ref (`Ac 5014`).
+- **One caption line per watch, top to bottom**: when the photo has the same
+  model in several dials and genders, write a line each, in the order the
+  watches sit (stack top to bottom, row left to right):
+  ```
+  AC 1007LD dial black L 950.000
+  AC 1007LD dial black G 950.000
+  AC 1007LD dial silver L 950.000
+  AC 1007LD dial silver G 950.000
+  ```
+  The caption always wins. The bot also estimates each watch's case
+  diameter from the photo (`≈42 mm`, rough: bigger = Gents, smaller =
+  Ladies) and uses it two ways: it warns when a Gents line lands on a
+  smaller watch than a Ladies line (`tukar 1 2` swaps their gender, price
+  and quantity), and when no gender is given it proposes one by size,
+  marked ❓ and never confirmed without a reply (`1 G` / `1 L`).
 - **Different price / gender per colour** in one photo: one caption line
   per colour, starting with the colour:
   ```

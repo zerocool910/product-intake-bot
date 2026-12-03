@@ -34,7 +34,7 @@ from .session import END_LABEL, RECAP_LABEL, greeting, staged_recap, summary as 
 from .sales_bot import SALES_HELP, SalesMixin
 from .sheet import Sheet
 from .store import Intake, Store
-from .group import (apply_change, apply_rules, count_check, descriptors_within_group, gender_from_codes,
+from .group import (apply_change, apply_rules, count_check, descriptors_within_group, gender_from_codes, gender_from_size, size_check,
                     parse_command, quick_change, split_caption, split_variant_lines)
 from .vision import PhotoResult, Vision, VisionError
 
@@ -1025,6 +1025,10 @@ class IntakeBot(SalesMixin):
             gender, gender_note = await self._suggest_gender(items[0])
             if gender:
                 items = [f if f.gender else apply_change(f, {"gender": gender}) for f in items]
+        # Still no gender: propose one from the estimated size (bigger = Gents), always shown as unsure.
+        for n, g in gender_from_size(items).items():
+            guess = apply_change(items[n], {"gender": g})
+            items[n] = guess.model_copy(update={"uncertain": [*guess.uncertain, "gender"]})
         for n, problem in unmatched.items():
             note = f"{items[n].notes or ''} [caption: {problem}]".strip()
             items[n] = apply_change(items[n], {"notes": note})
@@ -1125,11 +1129,13 @@ class IntakeBot(SalesMixin):
                                            bool(group.count_ok), [i.fields for i in items])
         lines += [count_line, ""]
         all_ok = count_ok and None not in genders
+        size_warn = {items[k].position: v for k, v in size_check([i.fields for i in items]).items()}
         for i in items:
             f, r = i.fields, review(self.catalog, i.fields)
             parts = [x for x in (self.catalog.strap_types.get(f.strap_type) and self.catalog.strap_types.get(f.strap_type).code,
                                  f.strap_color, "Bd", f.case_color) if x]
             seen = f" · dial {e(f.photo_dial_color)}" if f.photo_dial_color else ""
+            seen += f" · ≈{f.photo_size_mm} mm" if f.photo_size_mm else ""
             unsure = " ❓" if f.uncertain else ""
             qty = f" ×{f.quantity}" if f.quantity is not None and f.quantity != 1 else ""
             tag = "📦" if "Restock" in notes.get(i.id, "") else "🆕" if "New product" in notes.get(i.id, "") else ""
@@ -1153,6 +1159,11 @@ class IntakeBot(SalesMixin):
             if i.position in clashes:
                 problems.append(f"same code as item {clashes[i.position]}: if it's the same watch, "
                                 f"\"hapus {i.position}\" and \"{clashes[i.position]} qty 2\"; else give its dial")
+            if i.position in size_warn:
+                problems.append(size_warn[i.position])
+            if "gender" in f.uncertain and f.photo_size_mm:
+                problems.append(f"gender guessed from the size (~{f.photo_size_mm} mm): "
+                                f"reply \"{i.position} G\" or \"{i.position} L\" to set it")
             if i.id in choices:
                 problems.append("which existing product? reply e.g. \"%d dial blue\"" % i.position)
             for p in problems:
@@ -1190,13 +1201,19 @@ class IntakeBot(SalesMixin):
                                  "or <code>semua …</code> for all.", parse_mode=ParseMode.HTML)
             return
         kind, n, rest = cmd
-        wanted = n if kind == "items" else [n] if kind in ("item", "remove") else []
+        wanted = n if kind in ("items", "swap") else [n] if kind in ("item", "remove") else []
         if any(x not in items for x in wanted):
             missing = ", ".join(str(x) for x in wanted if x not in items)
             await msg.reply_text(f"There's no item {missing} in this group.")
             return
         if kind == "remove":
             self.store.update(items[n].id, status="cancelled")
+        elif kind == "swap":
+            a, b = items[n[0]], items[n[1]]
+            keys = ("gender", "supplied_price", "selling_price", "quantity")
+            fa, fb = a.fields.model_dump(), b.fields.model_dump()
+            self.store.update(a.id, fields=apply_sale_price(self.catalog, apply_change(a.fields, {k: fb[k] for k in keys})))
+            self.store.update(b.id, fields=apply_sale_price(self.catalog, apply_change(b.fields, {k: fa[k] for k in keys})))
         else:
             targets = [items[x] for x in wanted] if wanted else list(items.values())
             change = quick_change(rest)

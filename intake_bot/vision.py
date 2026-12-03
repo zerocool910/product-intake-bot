@@ -60,6 +60,11 @@ under the bars exactly, all of them. "" if there is none, it isn't clearly that 
 into notes as "tag cipher: EBB". Do not try to decode it.
 - dial_color and index_type: the dial's color and the hour-marker style (Numeral, Baton, Roman), \
 if you can see them. Null if not visible or not in the list.
+- diameter_mm: your rough estimate of each watch's CASE diameter in mm (without the crown). Judge it \
+by comparing the watches with each other in the photo, and against things of known size: the strap or \
+bracelet width at the lugs (men's usually 18-22 mm, ladies' 10-16 mm), a printed label or QR code, a \
+hand. Men's watches are roughly 38-46 mm, ladies' roughly 24-36 mm; in one photo the bigger ones are \
+the men's. A rough number is fine; 0 if you can't tell. Never put gender in the output.
 - Never fill gender, prices, quantity, ref_code or category. Those come from staff, not the photo.
 - A photo may show SEVERAL items. Count them and give one entry per item, position 1, 2, 3 … in reading
 order: items in a row go left to right; items stacked in a column go TOP to BOTTOM; a grid goes row by row
@@ -111,6 +116,7 @@ class SeenItem(BaseModel):
     case_color: str
     dial_color: str
     index_type: str
+    diameter_mm: int    # rough case diameter in mm judged from the photo, 0 if you can't tell
     manufacturer_sku: str
     barcode_digits: str
     uncertain: list[str]
@@ -285,6 +291,7 @@ class Vision:
                 manufacturer_sku=it.manufacturer_sku or None, photo_dial_color=it.dial_color or None,
                 photo_index_type=it.index_type or None, notes=it.notes or None,
                 barcode=re.sub(r"\D", "", it.barcode_digits) or None,
+                photo_size_mm=it.diameter_mm if 15 <= it.diameter_mm <= 60 else None,
                 photo_x=it.x if 0 < it.x <= 1 else None, photo_y=it.y if 0 < it.y <= 1 else None,
                 uncertain=[rename.get(u, u) for u in it.uncertain if u not in NOT_FROM_PHOTO]))
         return PhotoResult(count=max(batch.count, len(items)), count_sure=batch.count_sure and batch.count == len(items),

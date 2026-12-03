@@ -228,3 +228,62 @@ def test_gender_buttons_fill_only_missing(tmp_path):
     assert "Gender missing for item 2" in text
     press(bot, f"g:{st.latest_pending_group(1, 2).id}:gender:Ladies")
     assert [i.fields.gender for i in st.group_items(st.latest_pending_group(1, 2).id)] == ["Gents", "Ladies"]
+
+
+# --- AC 1007LD: one caption line per watch, top to bottom; size as a sanity check ---
+
+AC1007 = "AC 1007LD dial black L 950.000\nAC 1007LD dial black G 950.000\n" \
+         "AC 1007LD dial silver L 950.000\nAC 1007LD dial silver G 950.000"
+
+
+def watch(dial, mm=None):
+    return ItemFields(type="watch", brand="Alexandre Christie", strap_type="Stainless St.", strap_color="Silver",
+                      case_color="Silver", photo_dial_color=dial, photo_size_mm=mm)
+
+
+def test_dial_lines_follow_the_caption_top_to_bottom(tmp_path):
+    items = [watch("Black", 30), watch("Black", 42), watch("Silver", 30), watch("Silver", 42)]
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=AC1007, photo=True)), None))
+    shown = last()[0]
+    assert "same code as item" not in shown
+    assert "gender needed" not in shown.lower()
+    assert shown.count("    Rp950,000") == 4 and "≈42 mm" in shown
+    assert [l[-1] for l in shown.splitlines() if l.startswith("    Rp950,000")] == ["L", "G", "L", "G"]
+    assert "Gents but looks smaller" not in shown
+
+
+def test_size_warns_when_the_caption_order_disagrees(tmp_path):
+    items = [watch("Black", 42), watch("Black", 30), watch("Silver", 30), watch("Silver", 42)]
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=AC1007, photo=True)), None))
+    shown = last()[0]
+    assert "Ladies but looks bigger" in shown and "tukar 1 2" in shown
+
+
+def test_gender_proposed_from_size_when_not_given(tmp_path):
+    items = [watch("Black", 41), watch("Black", 28)]
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption="AC 1007LD 950.000", photo=True)), None))
+    shown = last()[0]
+    assert "guessed from the size" in shown and "Confirm all" not in " ".join(last()[1])
+
+
+def test_tukar_swaps_gender_and_price_between_two_watches(tmp_path):
+    items = [watch("Black", 42), watch("Black", 30), watch("Silver", 30), watch("Silver", 42)]
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=AC1007, photo=True)), None))
+    run(bot.text(upd(Msg("tukar 1 2")), None))
+    shown = last()[0]
+    assert "looks bigger" not in shown and "looks smaller" not in shown
+    assert "AC1007LDSS18C18Gdi02" in shown and "AC1007LDSS18C18Ldi02" in shown
+
+
+def test_gender_from_size_relative_and_absolute():
+    from intake_bot.group import gender_from_size, parse_command
+    a, b = ItemFields(photo_size_mm=42), ItemFields(photo_size_mm=30)
+    assert gender_from_size([a, b]) == {0: "Gents", 1: "Ladies"}
+    assert gender_from_size([ItemFields(photo_size_mm=36)]) == {}          # in between: no guess
+    assert gender_from_size([ItemFields(photo_size_mm=44)]) == {0: "Gents"}
+    assert gender_from_size([ItemFields(photo_size_mm=42, gender="Ladies"), b]) == {1: "Ladies"}
+    assert parse_command("tukar 1 2") == ("swap", [1, 2], "")

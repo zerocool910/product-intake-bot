@@ -91,6 +91,9 @@ class ItemFields(BaseModel):
     reference_choice: Optional[str] = None
     # Where the item sits in its photo (fractions 0-1), from Claude: used to
     # match a scanned barcode / QR label to the watch it belongs to.
+    # Case diameter in mm estimated from the photo (rough; info only). Used to
+    # propose / sanity-check gender: bigger watches Gents, smaller Ladies.
+    photo_size_mm: Optional[int] = None
     photo_x: Optional[float] = None
     photo_y: Optional[float] = None
     # Not an import column yet (bot column "barcode"). From the photo scan,

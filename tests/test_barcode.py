@@ -290,9 +290,9 @@ def test_vision_reads_item_centres_without_nullables():
     assert "anyOf" not in json.dumps(PhotoBatch.model_json_schema())
     batch = PhotoBatch(brand="Alexandre Christie", count=2, count_sure=True, notes="", items=[
         SeenItem(position=2, x=0.3, y=0.8, type="watch", strap_type="", strap_color="", case_color="", dial_color="",
-                 index_type="", manufacturer_sku="", barcode_digits="", uncertain=[], notes=""),
+                 index_type="", diameter_mm=0, manufacturer_sku="", barcode_digits="", uncertain=[], notes=""),
         SeenItem(position=1, x=0, y=0, type="watch", strap_type="", strap_color="", case_color="", dial_color="",
-                 index_type="", manufacturer_sku="", barcode_digits="", uncertain=[], notes="")])
+                 index_type="", diameter_mm=0, manufacturer_sku="", barcode_digits="", uncertain=[], notes="")])
     v = Vision.__new__(Vision)
     v._parse = lambda *a, **k: batch
     res = v.propose_items([(b"x", "image/jpeg")], None)
