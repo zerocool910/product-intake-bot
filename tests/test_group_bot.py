@@ -310,3 +310,18 @@ def test_label_codes_are_placed_without_rec_and_checked_against_gender(tmp_path,
     for code, gender in (("ACF1007MDBSSBA", "G"), ("ACF1007LDBSSBA", "L"), ("ACF1007MDBSSSL", "G"), ("ACF1007LDBSSSL", "L")):
         row = next(n for n, l in enumerate(lines) if code in l)
         assert lines[row + 1].strip().endswith(gender)
+
+
+def test_gender_comes_from_the_label_when_the_caption_has_none(tmp_path, monkeypatch):
+    from intake_bot import bot as botmod
+    from intake_bot.barcode import Scanned
+    labels = [("ACF1007MDBSSBA", 0.5, 0.2), ("ACF1007LDBSSBA", 0.5, 0.7)]
+    monkeypatch.setattr(botmod, "scan_barcodes", lambda images, rec=False: Scanned([c for c, *_ in labels], labels))
+    items = [watch("Black", 40), watch("Black", 30)]
+    for f, y in zip(items, (0.2, 0.7)):
+        f.photo_x, f.photo_y = 0.5, y
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption="AC 1007 dial black 950.000", photo=True)), None))
+    shown = last()[0]
+    assert "Gender needed" not in shown and "guessed from the size" not in shown
+    assert "label code" in shown and "Gender: Gents, Ladies" in shown

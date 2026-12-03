@@ -1020,7 +1020,14 @@ class IntakeBot(SalesMixin):
         items, unmatched = apply_rules(items, rules)
         read_as = [x for r in rules for x in r.read_as]
         items = [apply_sale_price(self.catalog, f) for f in items]
+        barcode_note = "; ".join(filter(None, [barcode_note, self._fit_labels(items)])) or None
         gender_note = None
+        # A label that spells the gender (MD / LD) gives it to a watch the caption left open.
+        from .barcode import label_hints
+        for n, f in enumerate(items):
+            if not f.gender and f.barcode and (g := label_hints(f.barcode)[0]):
+                items[n] = apply_change(f, {"gender": g})
+                gender_note = "from the label code (MD = Gents, LD = Ladies)"
         if any(not f.gender for f in items):
             gender, gender_note = await self._suggest_gender(items[0])
             if gender:
@@ -1029,7 +1036,6 @@ class IntakeBot(SalesMixin):
         for n, g in gender_from_size(items).items():
             guess = apply_change(items[n], {"gender": g})
             items[n] = guess.model_copy(update={"uncertain": [*guess.uncertain, "gender"]})
-        barcode_note = "; ".join(filter(None, [barcode_note, self._fit_labels(items)])) or None
         for n, problem in unmatched.items():
             note = f"{items[n].notes or ''} [caption: {problem}]".strip()
             items[n] = apply_change(items[n], {"notes": note})
