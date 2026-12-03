@@ -364,3 +364,16 @@ def test_one_plain_line_plus_dial_lines_with_the_model_are_all_per_watch(tmp_pat
     shown = last()[0]
     assert "caption line(s)" not in shown and "no price" not in shown
     assert [l[-1] for l in shown.splitlines() if l.startswith("    Rp1,100,000")] == ["G", "G", "L", "L", "L"]
+
+
+def test_line_count_not_matching_watch_count_is_said_once(tmp_path):
+    items = [watch("Black", 40), watch("Black", 40), watch("Black", 34), watch("Rose Gold", 34), watch("Silver", 36)]
+    for f in items:
+        f.manufacturer_sku = "ACF1007MDBBRBA"
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=AC1007.replace("LD dial black L", "MD dial black G", 1), photo=True)), None))
+    text, keys = last()
+    assert text.count("the caption has 4 line(s)") == 1 and "photo shows 5 watches" in text
+    assert "supplied_price is missing" not in text and "caption line(s) for" not in text
+    assert not any("Confirm" in k for k in keys)
+    assert "ACF1007MDBBRBA —" not in text.split("\n")[0]

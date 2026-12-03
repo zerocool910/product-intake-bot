@@ -332,11 +332,12 @@ def _apply_dial_rules(items: list[ItemFields], rules: list[VariantRule]) -> tupl
     pairs: dict[int, VariantRule] = {}
     seen = [low(f.photo_dial_color) for f in items]
     wanted = [low(r.colors[0]) if r.colors else "" for r in rules]
-    if not all(wanted) and len(rules) != len(items):
-        for i in range(len(items)):
-            problems[i] = (f"{len(rules)} caption lines but {len(items)} watches in the photo: "
-                           "lines are matched to watches in order, so the counts must agree")
-        return items, problems
+    ordered = any(getattr(r, "starts_with_model", False) or not r.colors for r in rules)
+    if ordered and len(rules) != len(items):
+        # One line per watch, but the counts differ: apply nothing, say it once (key -1).
+        return items, {-1: f"the caption has {len(rules)} line(s), one per watch, but the photo shows "
+                           f"{len(items)} watches. Nothing was applied: fix the caption and send it again, "
+                           f"or set each watch by number, e.g. \"1 1.100.000 G\""}
     if len(rules) == len(items):
         if all(seen) and all(wanted) and sorted(seen) == sorted(wanted) and seen != wanted:
             queues = {c: [r for r in rules if low(r.colors[0]) == c] for c in set(wanted)}

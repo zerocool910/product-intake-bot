@@ -1036,11 +1036,13 @@ class IntakeBot(SalesMixin):
         for n, g in gender_from_size(items).items():
             guess = apply_change(items[n], {"gender": g})
             items[n] = guess.model_copy(update={"uncertain": [*guess.uncertain, "gender"]})
+        mismatch = unmatched.pop(-1, None)
         for n, problem in unmatched.items():
             note = f"{items[n].notes or ''} [caption: {problem}]".strip()
             items[n] = apply_change(items[n], {"notes": note})
         group_notes = " ".join(filter(None, [result.notes, *(f"[caption {x}]" for x in read_as),
-                                             barcode_note and f"[{barcode_note}]"])) or None
+                                             barcode_note and f"[{barcode_note}]",
+                                             mismatch and f"[captionmismatch {mismatch}]"])) or None
         self.store.create_group(base_id, first.chat_id, user.id, session_id, result.count, result.count_sure,
                                 total, group_notes)
         if gender_note:
@@ -1129,8 +1131,9 @@ class IntakeBot(SalesMixin):
             await reply_to.reply_text("Nothing left in this group.")
             return
         first = items[0].fields
+        gen_brand = self.catalog.brands.get(first.brand)
         r0 = review(self.catalog, first)
-        lines = [f"🧺 <b>Group {e(group_id)}</b>: {e(first.brand or '?')} {e(first.ref_code or first.manufacturer_sku or '')}"
+        lines = [f"🧺 <b>Group {e(group_id)}</b>: {e(first.brand or '?')} {e(first.ref_code or ('' if (gen_brand and gen_brand.uses_generated_sku) else first.manufacturer_sku) or '')}"
                  f" — {len(items)} item(s)"]
         prices = {i.fields.supplied_price or i.fields.selling_price for i in items}
         genders_all = {i.fields.gender for i in items}
@@ -1145,6 +1148,9 @@ class IntakeBot(SalesMixin):
             lines.append(hint)
         for corr in re.findall(r"\[caption ([^\]]*)\]", group.notes or ""):
             lines.append(f"✏️ {e(corr)}")
+        mismatch = re.search(r"\[captionmismatch ([^\]]*)\]", group.notes or "")
+        if mismatch:
+            lines.append(f"❗ <b>{e(mismatch.group(1))}</b>")
         for bc in re.findall(r"\[(barcode[^\]]*)\]", group.notes or ""):
             lines.append(f"▮ {e(bc)}")
         genders = {i.fields.gender for i in items}
@@ -1160,7 +1166,7 @@ class IntakeBot(SalesMixin):
         count_ok, count_line = count_check(group.seen_count, bool(group.count_sure), group.caption_total,
                                            bool(group.count_ok), [i.fields for i in items])
         lines += [count_line, ""]
-        all_ok = count_ok and None not in genders
+        all_ok = count_ok and None not in genders and not mismatch
         size_warn = {items[k].position: v for k, v in size_check([i.fields for i in items]).items()}
         for i in items:
             f, r = i.fields, review(self.catalog, i.fields)
@@ -1187,13 +1193,14 @@ class IntakeBot(SalesMixin):
                 lines.append(f"    → <code>{e(r.name)}</code>")
                 if r.sku:
                     lines.append(f"    🔖 <code>{e(r.sku)}</code>")
-            problems = [err for err in r.errors if not err.startswith("gender")]
+            problems = [err for err in r.errors if not err.startswith("gender")
+                        and not (mismatch and err.startswith(("ref_code", "supplied_price")))]
             if i.position in clashes:
                 problems.append(f"same code as item {clashes[i.position]}: if it's the same watch, "
                                 f"\"hapus {i.position}\" and \"{clashes[i.position]} qty 2\"; else give its dial")
             if i.position in size_warn:
                 problems.append(size_warn[i.position])
-            if "gender" in f.uncertain and f.photo_size_mm:
+            if "gender" in f.uncertain and f.photo_size_mm and not mismatch:
                 problems.append(f"gender guessed from the size (~{f.photo_size_mm} mm): "
                                 f"reply \"{i.position} G\" or \"{i.position} L\" to set it")
             if i.id in choices:
