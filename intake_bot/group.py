@@ -226,8 +226,8 @@ def split_variant_lines(catalog: Catalog, caption: str | None, parse) -> tuple[s
     from .caption import parse_price
     if not caption:
         return "", []
-    common, rules = [], []
-    for raw in caption.splitlines():
+    common, rules, branded = [], [], []
+    for lineno, raw in enumerate(caption.splitlines()):
         line = " ".join(raw.split())
         if not line:
             continue
@@ -248,7 +248,7 @@ def split_variant_lines(catalog: Catalog, caption: str | None, parse) -> tuple[s
                     data.pop(k, None)
                 data["dial_color"] = dial_colors[0]
                 rule = VariantRule(line, dial_colors[:1], False, False, ItemFields(**data), None, dial_read)
-                rule.dial = True
+                rule.dial, rule.lineno = True, lineno
                 rules.append(rule)
                 continue
         bad = [t for t in _NUMBERISH.findall(line) if parse_price(t) is None and len(re.sub(r"\D", "", t)) >= 4]
@@ -268,6 +268,19 @@ def split_variant_lines(catalog: Catalog, caption: str | None, parse) -> tuple[s
                                      problem, read_as))
         else:
             common.append(raw)
+            if fields.brand and has_values:
+                branded.append((lineno, raw, fields))
+    if len(branded) >= 2:
+        # Several full "<brand> <model> … <price> <gender>" lines: one per watch, in caption order.
+        for lineno, raw, fields in branded:
+            data = fields.model_dump(exclude_unset=True)
+            for k in ("strap_type", "strap_color", "case_color"):
+                data.pop(k, None)
+            rule = VariantRule(" ".join(raw.split()), [], False, False, ItemFields(**data))
+            rule.dial, rule.lineno = True, lineno
+            rules.append(rule)
+            common.remove(raw)
+        rules.sort(key=lambda r: getattr(r, "lineno", 0))
     return "\n".join(common), rules
 
 
@@ -313,16 +326,21 @@ def _apply_dial_rules(items: list[ItemFields], rules: list[VariantRule]) -> tupl
     problems: dict[int, str] = {}
     pairs: dict[int, VariantRule] = {}
     seen = [low(f.photo_dial_color) for f in items]
-    wanted = [low(r.colors[0]) for r in rules]
+    wanted = [low(r.colors[0]) if r.colors else "" for r in rules]
+    if not all(wanted) and len(rules) != len(items):
+        for i in range(len(items)):
+            problems[i] = (f"{len(rules)} caption lines but {len(items)} watches in the photo: "
+                           "lines are matched to watches in order, so the counts must agree")
+        return items, problems
     if len(rules) == len(items):
-        if all(seen) and sorted(seen) == sorted(wanted) and seen != wanted:
+        if all(seen) and all(wanted) and sorted(seen) == sorted(wanted) and seen != wanted:
             queues = {c: [r for r in rules if low(r.colors[0]) == c] for c in set(wanted)}
             for i, c in enumerate(seen):
                 pairs[i] = queues[c].pop(0)
         else:
             pairs = dict(enumerate(rules))
             for i, r in pairs.items():
-                if seen[i] and seen[i] != low(r.colors[0]):
+                if seen[i] and r.colors and seen[i] != low(r.colors[0]):
                     problems[i] = (f"the photo shows a {items[i].photo_dial_color} dial but its caption line says "
                                    f"\"{r.line}\": check the order")
     else:

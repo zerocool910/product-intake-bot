@@ -325,3 +325,16 @@ def test_gender_comes_from_the_label_when_the_caption_has_none(tmp_path, monkeyp
     shown = last()[0]
     assert "Gender needed" not in shown and "guessed from the size" not in shown
     assert "label code" in shown and "Gender: Gents, Ladies" in shown
+
+
+def test_full_caption_lines_without_dial_word_are_one_per_watch(tmp_path):
+    cap = ("AC 1007MD rose gold 1.100.000 G\nAC 1007MD black 1.100.000 G\nAC 1007LD black 1.100.000 L\n"
+           "AC 1007LD rose gold dial rg 1.100.000 L\nAC 1007LD rose gold dial wht 1.100.000 L")
+    items = [watch("Black", 40), watch("Black", 40), watch("Black", 34), watch("Rose Gold", 34), watch("White", 34)]
+    for f, c in zip(items, ("Rose Gold", "Black", "Black", "Rose Gold", "Rose Gold")):
+        f.case_color = f.strap_color = c
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=cap, photo=True)), None))
+    shown = last()[0]
+    assert "same code as item" not in shown
+    assert [l[-1] for l in shown.splitlines() if l.startswith("    Rp1,100,000")] == ["G", "G", "L", "L", "L"]
