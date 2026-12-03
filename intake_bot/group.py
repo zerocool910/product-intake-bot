@@ -268,10 +268,10 @@ def split_variant_lines(catalog: Catalog, caption: str | None, parse) -> tuple[s
                                      problem, read_as))
         else:
             common.append(raw)
-            if fields.brand and has_values:
+            if fields.supplied_price is not None or fields.selling_price is not None or fields.gender:
                 branded.append((lineno, raw, fields))
     if len(branded) >= 2:
-        # Several full "<brand> <model> … <price> <gender>" lines: one per watch, in caption order.
+        # Several lines that each carry a price or gender: one line per watch, in caption order.
         for lineno, raw, fields in branded:
             data = fields.model_dump(exclude_unset=True)
             for k in ("strap_type", "strap_color", "case_color"):

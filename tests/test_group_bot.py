@@ -338,3 +338,12 @@ def test_full_caption_lines_without_dial_word_are_one_per_watch(tmp_path):
     shown = last()[0]
     assert "same code as item" not in shown
     assert [l[-1] for l in shown.splitlines() if l.startswith("    Rp1,100,000")] == ["G", "G", "L", "L", "L"]
+
+
+def test_each_caption_line_is_one_watch_even_without_brand(tmp_path):
+    items = [watch("Black", 40), watch("Black", 30)]
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption="AC 1007\n1.100.000 G\n1.050.000 L", photo=True)), None))
+    shown = last()[0]
+    assert [l.strip() for l in shown.splitlines() if l.startswith("    Rp")][0].endswith("G")
+    assert "Rp1,050,000" in shown and "Rp1,100,000" in shown
