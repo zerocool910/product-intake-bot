@@ -340,10 +340,14 @@ def test_full_caption_lines_without_dial_word_are_one_per_watch(tmp_path):
     assert [l[-1] for l in shown.splitlines() if l.startswith("    Rp1,100,000")] == ["G", "G", "L", "L", "L"]
 
 
-def test_each_caption_line_is_one_watch_even_without_brand(tmp_path):
+def test_model_named_once_groups_but_repeated_means_one_watch_per_line(tmp_path):
     items = [watch("Black", 40), watch("Black", 30)]
     bot, st, _ = make_bot(tmp_path, items)
-    run(bot.photo(upd(Msg(caption="AC 1007\n1.100.000 G\n1.050.000 L", photo=True)), None))
+    run(bot.photo(upd(Msg(caption="AC 1007MD 1.100.000 G\nAC 1007LD 1.050.000 L", photo=True)), None))
     shown = last()[0]
-    assert [l.strip() for l in shown.splitlines() if l.startswith("    Rp")][0].endswith("G")
     assert "Rp1,050,000" in shown and "Rp1,100,000" in shown
+    run(bot.text(upd(Msg("hapus 2")), None)) if False else None
+    bot2, st2, _ = make_bot(tmp_path / "b", items) if (tmp_path / "b").mkdir() is None else None
+    run(bot2.photo(upd(Msg(caption="AC 1007\n1.100.000 G\n1.050.000 L", photo=True)), None))
+    grouped = last()[0]
+    assert not ("Rp1,050,000" in grouped and "Rp1,100,000" in grouped)    # named once: one shared caption

@@ -62,6 +62,8 @@ Seiko JD 250k sku QXA756W        (JD or "clock" = a clock)
   save until the pieces match the caption total, or staff confirm the count.
   Gender is proposed from the model's existing products, else asked once.
   For AC/EXP/CA the model number after the brand is the ref (`Ac 5014`).
+- **Caption pattern decides**: a model named **once** (`AC 5014` then colour lines) groups the
+  watches; the model **repeated at the start of several lines** means one watch per line.
 - **One caption line per watch, top to bottom**: when the photo has the same
   model in several dials and genders, write a line each, in the order the
   watches sit (stack top to bottom, row left to right):
