@@ -974,7 +974,7 @@ class IntakeBot(SalesMixin):
         Claude saw each watch) when every watch has a position, else in reading
         order (a row left to right, a stack top to bottom, a grid row by row)."""
         from .barcode import assign_by_position, gtin_ok
-        if rec and len(scanned) == len(items) > 1:
+        if len(scanned) == len(items) > 1:
             points = getattr(scanned, "points", [])
             centres = [(f.photo_x, f.photo_y) if f.photo_x and f.photo_y else None for f in items]
             by_position = assign_by_position(points, centres) if points else None
@@ -1029,6 +1029,7 @@ class IntakeBot(SalesMixin):
         for n, g in gender_from_size(items).items():
             guess = apply_change(items[n], {"gender": g})
             items[n] = guess.model_copy(update={"uncertain": [*guess.uncertain, "gender"]})
+        barcode_note = "; ".join(filter(None, [barcode_note, self._fit_labels(items)])) or None
         for n, problem in unmatched.items():
             note = f"{items[n].notes or ''} [caption: {problem}]".strip()
             items[n] = apply_change(items[n], {"notes": note})
@@ -1042,6 +1043,31 @@ class IntakeBot(SalesMixin):
             self.store.create(f"{base_id}-{pos}", first.chat_id, user.id, user.full_name, f, paths, session_id,
                               group_id=base_id, position=pos)
         await self._send_group_summary(first, base_id)
+
+    @staticmethod
+    def _fit_labels(items: list[ItemFields]) -> str | None:
+        """Label codes that spell the gender / dial (ACF1007MDBSSBA = Gents,
+        black) settle which label belongs to which watch, better than position.
+        Reorders the codes in place when that makes them agree with the caption;
+        returns a note when it did or when some label still disagrees."""
+        from .barcode import fit_to_labels, label_hints
+        have = [n for n, f in enumerate(items) if f.barcode]
+        if len(have) < 2 or not any(label_hints(items[n].barcode)[0] for n in have):
+            return None
+        codes = [items[n].barcode for n in have]
+        order = fit_to_labels([items[n].gender for n in have], [items[n].photo_dial_color for n in have], codes)
+        note = None
+        if order != list(range(len(have))):
+            for k, n in enumerate(have):
+                items[n] = apply_change(items[n], {"barcode": codes[order[k]]}).model_copy(
+                    update={"uncertain": [*items[n].uncertain, "barcode"]})
+            note = "barcode: label codes (MD = Gents, LD = Ladies) reordered to fit the caption"
+        bad = [str(n + 1) for n in have if (g := label_hints(items[n].barcode)[0]) and items[n].gender
+               and g != items[n].gender]
+        if bad:
+            note = (note + "; " if note else "barcode: ") + \
+                f"label of item {', '.join(bad)} says a different gender than the caption: check"
+        return note
 
     async def _suggest_gender(self, f: ItemFields) -> tuple[str | None, str | None]:
         """Gender is never read from a photo. For an AC/EXP/CA model, propose

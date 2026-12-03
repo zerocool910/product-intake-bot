@@ -193,6 +193,43 @@ def scan_placed(images: list[bytes], thorough: bool = False) -> list[tuple[str, 
     return found
 
 
+_LABEL_DIAL = {"BA": "black", "SL": "silver"}
+
+
+def label_hints(code: str | None) -> tuple[str | None, str | None]:
+    """What an Alexandre Christie label code says about its watch:
+    ACF1007MDBSSBA -> ('Gents', 'black'); ACF1007LDBSSSL -> ('Ladies', 'silver').
+    MD / LD after the model number is the gender, the last two letters the dial.
+    Anything that doesn't fit -> None for that part."""
+    m = re.search(r"\d{3,5}([ML])D", code or "")
+    gender = {"M": "Gents", "L": "Ladies"}.get(m.group(1)) if m else None
+    return gender, (_LABEL_DIAL.get(code[-2:]) if m else None)
+
+
+def fit_to_labels(genders: list[str | None], dials: list[str | None], codes: list[str]) -> list[int]:
+    """Order of `codes` (indices) that best agrees with each watch's gender and
+    dial colour (as set by the caption); ties keep the given order."""
+    from itertools import permutations
+    n = len(codes)
+    hints = [label_hints(c) for c in codes]
+
+    def score(perm):
+        pts = 0
+        for i, j in enumerate(perm):
+            g, d = hints[j]
+            pts += (g is not None and genders[i] is not None and g == genders[i]) * 2
+            pts += (d is not None and dials[i] is not None and d == (dials[i] or "").lower())
+            pts -= (g is not None and genders[i] is not None and g != genders[i]) * 2
+        return pts
+    best = tuple(range(n))
+    if n > 8:
+        return list(best)
+    for perm in permutations(range(n)):
+        if score(perm) > score(best):
+            best = perm
+    return list(best)
+
+
 def looks_mistyped(code: str | None) -> bool:
     """A GTIN-length number whose check digit is wrong (a typo, usually)."""
     return bool(code) and code.isdigit() and len(code) in (8, 12, 13, 14) and not gtin_ok(code)

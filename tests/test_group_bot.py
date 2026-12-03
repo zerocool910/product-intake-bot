@@ -287,3 +287,26 @@ def test_gender_from_size_relative_and_absolute():
     assert gender_from_size([ItemFields(photo_size_mm=44)]) == {0: "Gents"}
     assert gender_from_size([ItemFields(photo_size_mm=42, gender="Ladies"), b]) == {1: "Ladies"}
     assert parse_command("tukar 1 2") == ("swap", [1, 2], "")
+
+
+def test_label_codes_are_placed_without_rec_and_checked_against_gender(tmp_path, monkeypatch):
+    from intake_bot import bot as botmod
+    from intake_bot.barcode import Scanned
+    labels = [("ACF1007MDBSSBA", 0.5, 0.1), ("ACF1007LDBSSBA", 0.5, 0.35),
+              ("ACF1007MDBSSSL", 0.5, 0.6), ("ACF1007LDBSSSL", 0.5, 0.85)]
+    monkeypatch.setattr(botmod, "scan_barcodes", lambda images, rec=False: Scanned([c for c, *_ in labels], labels))
+    # Claude's centres put the watches in an order that doesn't match the labels' y order.
+    items = [watch("Black", 40), watch("Black", 30), watch("Silver", 40), watch("Silver", 30)]
+    for f, y in zip(items, (0.85, 0.1, 0.35, 0.6)):
+        f.photo_x, f.photo_y = 0.5, y
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=AC1007.replace("1007LD dial black L", "1007MD dial black G")
+                          .replace("1007LD dial black G", "1007LD dial black L")
+                          .replace("1007LD dial silver L", "1007MD dial silver G")
+                          .replace("1007LD dial silver G", "1007LD dial silver L"), photo=True)), None))
+    shown = last()[0]
+    assert "not placed" not in shown
+    lines = shown.splitlines()
+    for code, gender in (("ACF1007MDBSSBA", "G"), ("ACF1007LDBSSBA", "L"), ("ACF1007MDBSSSL", "G"), ("ACF1007LDBSSSL", "L")):
+        row = next(n for n, l in enumerate(lines) if code in l)
+        assert lines[row + 1].strip().endswith(gender)
