@@ -249,6 +249,7 @@ def split_variant_lines(catalog: Catalog, caption: str | None, parse) -> tuple[s
                 data["dial_color"] = dial_colors[0]
                 rule = VariantRule(line, dial_colors[:1], False, False, ItemFields(**data), None, dial_read)
                 rule.dial, rule.lineno = True, lineno
+                rule.starts_with_model = bool(fields.brand or fields.ref_code or fields.manufacturer_sku)
                 rules.append(rule)
                 continue
         bad = [t for t in _NUMBERISH.findall(line) if parse_price(t) is None and len(re.sub(r"\D", "", t)) >= 4]
@@ -272,7 +273,8 @@ def split_variant_lines(catalog: Catalog, caption: str | None, parse) -> tuple[s
             if starts_with_model and (fields.supplied_price is not None or fields.selling_price is not None
                                       or fields.gender):
                 branded.append((lineno, raw, fields))
-    if len(branded) >= 2:
+    model_dial_lines = sum(1 for r in rules if getattr(r, 'starts_with_model', False))
+    if len(branded) + model_dial_lines >= 2:
         # The model repeated at the start of several lines (each with a price or gender): one watch per
         # line, in caption order. A model named once is a group (colour lines / common caption).
         for lineno, raw, fields in branded:

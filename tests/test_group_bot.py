@@ -351,3 +351,16 @@ def test_model_named_once_groups_but_repeated_means_one_watch_per_line(tmp_path)
     run(bot2.photo(upd(Msg(caption="AC 1007\n1.100.000 G\n1.050.000 L", photo=True)), None))
     grouped = last()[0]
     assert not ("Rp1,050,000" in grouped and "Rp1,100,000" in grouped)    # named once: one shared caption
+
+
+def test_one_plain_line_plus_dial_lines_with_the_model_are_all_per_watch(tmp_path):
+    cap = ("AC 1007MD rose gold 1.100.000 G\nAC 1007MD dial black 1.100.000 G\nAC 1007LD dial black 1.100.000 L\n"
+           "AC 1007LD rose gold dial rg 1.100.000 L\nAC 1007LD rose gold dial wht 1.100.000 L")
+    items = [watch("Black", 40), watch("Black", 40), watch("Black", 34), watch("Rose Gold", 34), watch("White", 34)]
+    for f, c in zip(items, ("Rose Gold", "Black", "Black", "Rose Gold", "Rose Gold")):
+        f.case_color = f.strap_color = c
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=cap, photo=True)), None))
+    shown = last()[0]
+    assert "caption line(s)" not in shown and "no price" not in shown
+    assert [l[-1] for l in shown.splitlines() if l.startswith("    Rp1,100,000")] == ["G", "G", "L", "L", "L"]
