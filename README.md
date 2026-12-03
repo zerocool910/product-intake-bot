@@ -83,13 +83,21 @@ Seiko JD 250k sku QXA756W        (JD or "clock" = a clock)
   Typed values override what Claude reads from the photo, so a full
   caption works even if the photo can't be read. Quantity: `1pcs`,
   `2 pcs`, `qty 2`, `x2`.
-- **Barcode:** the bot decodes the barcode on the tag or box from the
-  photos (an album with a close-up of the tag works best). If it can't
-  decode one, it takes the digits printed under the bars only when the check
-  digit is right (shown with ❓). Nothing found → blank. Type it to set or
-  fix it: `barcode 4901234567894` in the caption or as a reply (`bc`, `ean`
-  work too). In a group photo set it per watch: `3 barcode 4901234567894`.
-  It's written to the sheet's `barcode` column at End intake.
+- **Barcode:** the bot reads barcodes **and QR labels** on the tags or box
+  (e.g. AC's QR with `ACF9205BFRRGPN2` printed under it; a QR holding a
+  web link, like a warranty card's, is ignored). If it can't decode a
+  linear barcode, it takes the digits printed under the bars only when the
+  check digit is right (shown with ❓). Nothing found → blank. Type it to
+  set or fix it: `barcode 4901234567894` in the caption or as a reply (`bc`,
+  `ean` work too). It's written to the sheet's `barcode` column at End intake.
+  - **`(rec barcode)` in the caption** (also `rec bc`, `rekam barcode`)
+    means "the photo shows the labels: record them". The bot then also scans
+    zoomed-in parts of the photo (about 1 s), so small labels are found, and
+    for **several watches in one photo** it gives the codes out **left to
+    right** in the order of the watches, each marked ❓ to glance at.
+    Example: `AC 9205BF semua warna 1.750.000 L (rec barcode)`. If it finds
+    a different number of codes than watches, or none, it says so and
+    doesn't guess: set them by number, `3 barcode <code>`.
 - **List brands** (AC, EXP, CA, Seiko, Alba, Casio, Guess, Aigner): type
   the distributor's **list price**.
 - **Nett brands** (Bonia, Timberland, Sezen, …): type the **cost**.

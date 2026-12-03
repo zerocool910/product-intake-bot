@@ -60,7 +60,7 @@ def test_decodes_a_photographed_ean13():
 
 
 def test_single_item_barcode_shown_and_written_at_end(tmp_path, monkeypatch):
-    monkeypatch.setattr(botmod, "scan_barcodes", lambda images: [EAN])
+    monkeypatch.setattr(botmod, "scan_barcodes", lambda images, rec=False: [EAN])
     bot, st, sheet = make_bot(tmp_path, seiko())
     run(bot.photo(upd(Msg(caption="Seiko 1.250.000 sku SRPD53K1 G", photo=True)), None))
     assert f"Barcode: {EAN}" in last()[0]
@@ -75,7 +75,7 @@ def test_single_item_barcode_shown_and_written_at_end(tmp_path, monkeypatch):
 
 
 def test_no_barcode_stays_blank(tmp_path, monkeypatch):
-    monkeypatch.setattr(botmod, "scan_barcodes", lambda images: [])
+    monkeypatch.setattr(botmod, "scan_barcodes", lambda images, rec=False: [])
     bot, st, sheet = make_bot(tmp_path, seiko())
     run(bot.photo(upd(Msg(caption="Seiko 1.250.000 sku SRPD53K1 G", photo=True)), None))
     assert "Barcode: — (none found" in last()[0]
@@ -85,7 +85,7 @@ def test_no_barcode_stays_blank(tmp_path, monkeypatch):
 
 
 def test_group_keeps_only_checked_codes_and_lists_unplaced_ones(tmp_path, monkeypatch):
-    monkeypatch.setattr(botmod, "scan_barcodes", lambda images: [EAN, EAN2])
+    monkeypatch.setattr(botmod, "scan_barcodes", lambda images, rec=False: [EAN, EAN2])
     items = [f.model_copy() for f in FIVE]
     items[1] = items[1].model_copy(update={"barcode": EAN})        # Claude placed it; decoder confirms
     items[2] = items[2].model_copy(update={"barcode": BAD})        # misread: dropped
@@ -143,7 +143,7 @@ def _master(by_barcode):
 
 
 def test_warns_when_barcode_is_on_another_sku(tmp_path, monkeypatch):
-    monkeypatch.setattr(botmod, "scan_barcodes", lambda images: [EAN])
+    monkeypatch.setattr(botmod, "scan_barcodes", lambda images, rec=False: [EAN])
     bot, st, sheet = make_bot(tmp_path, seiko(), master=_master(["SRPX11K1"]))
     run(bot.photo(upd(Msg(caption="Seiko 1.250.000 sku SRPD53K1 G", photo=True)), None))
     assert f"Barcode {EAN} is already on SRPX11K1" in last()[0]
@@ -156,3 +156,78 @@ def test_cek_by_barcode(tmp_path):
     bot, st, sheet = make_bot(tmp_path, seiko(), master=_master(["SRPD53K1"]))
     run(bot.text(upd(Msg(f"cek {EAN}")), None))
     assert f"Barcode {EAN}" in last()[0] and "SRPD53K1" in last()[0]
+
+
+def test_rec_barcode_keyword_is_taken_out_of_the_caption():
+    from intake_bot.barcode import take_rec
+    assert take_rec("AC 9205BF semua warna 1.750.000 L (rec barcode)") == (True, "AC 9205BF semua warna 1.750.000 L")
+    assert take_rec("rec barcode ss silver bd silver") == (True, "ss silver bd silver")   # not read as a typed code
+    assert take_rec("Seiko 1.250.000 REC BC") == (True, "Seiko 1.250.000")
+    assert take_rec("Seiko 1.250.000 barcode 4901234567894") == (False, "Seiko 1.250.000 barcode 4901234567894")
+    assert take_rec(None) == (False, None)
+
+
+def test_rec_barcode_in_group_assigns_left_to_right_when_counts_match(tmp_path, monkeypatch):
+    codes = ["ACF9205BFRRGPN2", "ACF9205BFRRGBO2", "ACF9205BFRRGDN2", "ACF9205BFRGRBA2"]   # QR labels, pink..black
+    calls = []
+    monkeypatch.setattr(botmod, "scan_barcodes", lambda images, rec=False: calls.append(rec) or codes)
+    bot, st, sheet = make_bot(tmp_path, [f.model_copy() for f in FIVE[:4]])
+    run(bot.photo(upd(Msg(caption="AC 9205BF semua warna 1.750.000 L (rec barcode)", photo=True)), None))
+    assert calls == [True]                                                  # "rec barcode" = the thorough scan
+    group = sorted(st.session_items(st.active_session(1, 2).id), key=lambda i: i.position)
+    assert [i.fields.barcode for i in group] == codes
+    assert all("barcode" in i.fields.uncertain for i in group)             # a position guess: shown with ❓
+    assert "assigned left to right" in last()[0] and "▮ACF9205BFRRGPN2" in last()[0]
+    assert "rec" not in (group[0].fields.notes or "").lower()
+    run(bot.text(upd(Msg("2 barcode ACF9205BFRRGB02")), None))
+    assert st.get(group[1].id).fields.barcode == "ACF9205BFRRGB02" and "barcode" not in st.get(group[1].id).fields.uncertain
+
+
+def test_rec_barcode_nothing_found_or_count_mismatch_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(botmod, "scan_barcodes", lambda images, rec=False: [])
+    bot, st, sheet = make_bot(tmp_path, [f.model_copy() for f in FIVE])
+    run(bot.photo(upd(Msg(caption="Ac 5014 semua warna 2.000.000 L 5 pcs (rec barcode)", photo=True)), None))
+    assert "barcode: none found in the photo" in last()[0]
+    monkeypatch.setattr(botmod, "scan_barcodes", lambda images, rec=False: [EAN, EAN2])
+    bot, st, sheet = make_bot(tmp_path / "b", [f.model_copy() for f in FIVE])
+    run(bot.photo(upd(Msg(caption="Ac 5014 semua warna 2.000.000 L 5 pcs (rec barcode)", photo=True)), None))
+    assert "found 2 for 5 watches" in last()[0]
+
+
+def test_rec_barcode_single_item(tmp_path, monkeypatch):
+    monkeypatch.setattr(botmod, "scan_barcodes", lambda images, rec=False: [])
+    bot, st, sheet = make_bot(tmp_path, seiko())
+    run(bot.photo(upd(Msg(caption="Seiko 1.250.000 sku SRPD53K1 G (rec barcode)", photo=True)), None))
+    assert "none found in the photo, send a closer photo" in last()[0]
+    monkeypatch.setattr(botmod, "scan_barcodes", lambda images, rec=False: [EAN])
+    bot, st, sheet = make_bot(tmp_path / "b", seiko())
+    run(bot.photo(upd(Msg(caption="Seiko 1.250.000 sku SRPD53K1 G (rec barcode)", photo=True)), None))
+    assert f"Barcode: {EAN}" in last()[0] and "none found" not in last()[0]
+
+
+def test_qr_label_with_a_product_code_is_read_but_a_url_qr_is_not():
+    zxingcpp = pytest.importorskip("zxingcpp")
+    Image = pytest.importorskip("PIL.Image")
+    numpy = pytest.importorskip("numpy")
+    photo = Image.new("L", (1200, 600), 255)
+    for x, text in ((100, "ACF9205BFRRGPN2"), (600, "https://example.com/warranty")):
+        qr = zxingcpp.write_barcode_to_image(zxingcpp.create_barcode(text, zxingcpp.BarcodeFormat.QRCode), scale=4)
+        photo.paste(Image.fromarray(numpy.array(qr)).convert("L"), (x, 100))
+    buf = io.BytesIO()
+    photo.save(buf, "JPEG", quality=80)
+    assert scan([buf.getvalue()]) == ["ACF9205BFRRGPN2"]
+    assert scan([buf.getvalue()], thorough=True) == ["ACF9205BFRRGPN2"]
+
+
+def test_thorough_scan_lists_labels_left_to_right():
+    zxingcpp = pytest.importorskip("zxingcpp")
+    Image = pytest.importorskip("PIL.Image")
+    numpy = pytest.importorskip("numpy")
+    photo = Image.new("L", (2000, 900), 255)
+    labels = ["ACF9205BFRRGPN2", "ACF9205BFRRGBO2", "ACF9205BFRRGDN2", "ACF9205BFRGRBA2"]
+    for x, text in zip((1500, 100, 600, 1000), labels):          # painted out of order
+        qr = zxingcpp.write_barcode_to_image(zxingcpp.create_barcode(text, zxingcpp.BarcodeFormat.QRCode), scale=3)
+        photo.paste(Image.fromarray(numpy.array(qr)).convert("L"), (x, 300))
+    buf = io.BytesIO()
+    photo.save(buf, "JPEG", quality=75)
+    assert scan([buf.getvalue()], thorough=True) == [labels[1], labels[2], labels[3], labels[0]]

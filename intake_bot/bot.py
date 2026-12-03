@@ -22,7 +22,7 @@ from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, Con
                           MessageHandler, filters)
 
 from .barcode import (choose as choose_barcode, from_text as barcode_from_text, gtin_ok, looks_mistyped,
-                      scan as scan_barcodes)
+                      scan as scan_barcodes, take_rec)
 from .caption import apply_sale_price, parse_caption
 from .catalog import Catalog
 from .config import Settings, update_env
@@ -563,8 +563,9 @@ class IntakeBot(SalesMixin):
         first = messages[0]
         user = first.from_user
         caption = next((m.caption for m in messages if m.caption), None)
+        rec, caption = take_rec(caption)     # "(rec barcode)": record the barcode(s) from the photos
         intake_id = self.store.new_id()
-        status = await first.reply_text("Looking at the photo…")
+        status = await first.reply_text("Looking at the photo…" + (" (reading the barcode too)" if rec else ""))
 
         # Save the largest size of each photo durably (Telegram file URLs expire).
         images, paths = [], []
@@ -580,13 +581,17 @@ class IntakeBot(SalesMixin):
             result = await asyncio.to_thread(self.vision.propose_items, images, caption)
         except VisionError as e:
             result = PhotoResult(count=1, count_sure=True, items=[ItemFields(notes=f"Photo not read: {e}")], notes="")
-        scanned = await asyncio.to_thread(scan_barcodes, [d for d, _ in images])
+        scanned = await asyncio.to_thread(scan_barcodes, [d for d, _ in images], rec)
 
         if len(result.items) > 1:
             await status.delete()
-            await self._start_group(first, user, session_id, intake_id, result, caption, paths, scanned)
+            await self._start_group(first, user, session_id, intake_id, result, caption, paths, scanned, rec)
             return
         proposed = self._with_barcode(result.items[0], scanned)
+        if rec and not proposed.barcode and not scanned:
+            proposed = proposed.model_copy(update={"notes": f"{proposed.notes or ''} [barcode: none found in the "
+                                                            "photo, send a closer photo of the bars or type "
+                                                            "\"barcode <digits>\"]".strip()})
         fields = apply_sale_price(self.catalog, proposed.merged(parse_caption(self.catalog, caption)))
         intake = self.store.create(intake_id, first.chat_id, user.id, user.full_name, fields, paths, session_id)
         await status.delete()
@@ -956,12 +961,26 @@ class IntakeBot(SalesMixin):
         return ItemFields(**data)
 
     @staticmethod
-    def _group_barcodes(items: list[ItemFields], scanned: list[str]) -> tuple[list[ItemFields], str | None]:
+    def _group_barcodes(items: list[ItemFields], scanned: list[str],
+                        rec: bool = False) -> tuple[list[ItemFields], str | None]:
         """Several items in one photo: which barcode is whose can't be told from
         the decoder, so each item keeps the digits Claude placed on it only if
         the check digit fits; a decoded code confirms it (no ❓). Decoded codes
-        no item got are listed for staff to place ("3 barcode …")."""
+        no item got are listed for staff to place ("3 barcode …").
+
+        With "rec barcode" and exactly as many decoded barcodes as watches, they
+        are given out left to right (the order the watches are numbered in),
+        each marked ❓ because the order is a guess staff should glance at."""
         from .barcode import gtin_ok
+        if rec and len(scanned) == len(items) > 1:
+            out = []
+            for f, code in zip(items, scanned):
+                data = f.model_dump()
+                data["barcode"] = code
+                data["uncertain"] = [u for u in f.uncertain if u != "barcode"] + ["barcode"]
+                out.append(ItemFields(**data))
+            return out, ("barcode: assigned left to right in the order of the watches; ❓ = check each against "
+                         "its tag, fix with \"3 barcode <digits>\"")
         out, used = [], set()
         for f in items:
             data = f.model_dump()
@@ -977,15 +996,20 @@ class IntakeBot(SalesMixin):
         left = [c for c in scanned if c not in used]
         note = (f"barcode(s) in the photo not placed on an item: {', '.join(left)}. "
                 f"Set one with e.g. \"2 barcode {left[0]}\"") if left else None
+        if rec and not scanned:
+            note = "barcode: none found in the photo; send closer photos of the bars or type \"3 barcode <digits>\""
+        elif rec and len(scanned) != len(items):
+            note = (f"barcode: found {len(scanned)} for {len(items)} watches, so I can't match them by position. "
+                    + (note or "Set them by number, e.g. \"2 barcode <digits>\"."))
         return out, note
 
     async def _start_group(self, first: Message, user, session_id: int | None, base_id: str,
                            result: PhotoResult, caption: str | None, paths: list[str],
-                           scanned: list[str] | None = None) -> None:
+                           scanned: list[str] | None = None, rec: bool = False) -> None:
         common, rules = split_variant_lines(self.catalog, caption, parse_caption)
         cap, total = split_caption(parse_caption(self.catalog, common))
         cap = cap.model_copy(update={"barcode": None})  # one typed barcode can't be every watch's
-        seen_items, barcode_note = self._group_barcodes(result.items, scanned or [])
+        seen_items, barcode_note = self._group_barcodes(result.items, scanned or [], rec)
         items = [seen.merged(cap) for seen in seen_items]
         items, unmatched = apply_rules(items, rules)
         read_as = [x for r in rules for x in r.read_as]
@@ -1079,7 +1103,7 @@ class IntakeBot(SalesMixin):
             lines.append(hint)
         for corr in re.findall(r"\[caption ([^\]]*)\]", group.notes or ""):
             lines.append(f"✏️ {e(corr)}")
-        for bc in re.findall(r"\[(barcode\(s\) in the photo[^\]]*)\]", group.notes or ""):
+        for bc in re.findall(r"\[(barcode[^\]]*)\]", group.notes or ""):
             lines.append(f"▮ {e(bc)}")
         genders = {i.fields.gender for i in items}
         missing_g = [str(i.position) for i in items if not i.fields.gender]
