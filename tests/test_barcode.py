@@ -177,7 +177,7 @@ def test_rec_barcode_in_group_assigns_left_to_right_when_counts_match(tmp_path, 
     group = sorted(st.session_items(st.active_session(1, 2).id), key=lambda i: i.position)
     assert [i.fields.barcode for i in group] == codes
     assert all("barcode" in i.fields.uncertain for i in group)             # a position guess: shown with ❓
-    assert "assigned left to right" in last()[0] and "▮ACF9205BFRRGPN2" in last()[0]
+    assert "assigned in reading order" in last()[0] and "▮ACF9205BFRRGPN2" in last()[0]
     assert "rec" not in (group[0].fields.notes or "").lower()
     run(bot.text(upd(Msg("2 barcode ACF9205BFRRGB02")), None))
     assert st.get(group[1].id).fields.barcode == "ACF9205BFRRGB02" and "barcode" not in st.get(group[1].id).fields.uncertain
@@ -231,3 +231,69 @@ def test_thorough_scan_lists_labels_left_to_right():
     buf = io.BytesIO()
     photo.save(buf, "JPEG", quality=75)
     assert scan([buf.getvalue()], thorough=True) == [labels[1], labels[2], labels[3], labels[0]]
+
+
+def test_reading_order_row_stack_and_grid():
+    from intake_bot.barcode import reading_order
+    row = [("C", 0.76, 0.56), ("A", 0.15, 0.59), ("B", 0.33, 0.58)]
+    assert [c for c, *_ in reading_order(row)] == ["A", "B", "C"]                 # a row: left to right
+    stack = [("D", 0.37, 0.81), ("B", 0.40, 0.30), ("A", 0.39, 0.15), ("C", 0.36, 0.52)]
+    assert [c for c, *_ in reading_order(stack)] == ["A", "B", "C", "D"]          # a stack: top to bottom
+    grid = [("D", 0.8, 0.8), ("B", 0.8, 0.2), ("C", 0.2, 0.82), ("A", 0.2, 0.18)]
+    assert [c for c, *_ in reading_order(grid)] == ["A", "B", "C", "D"]           # a grid: row by row
+
+
+def test_assign_by_position_uses_where_each_watch_is():
+    from intake_bot.barcode import assign_by_position
+    labels = [("PN2", 0.39, 0.15), ("BO2", 0.40, 0.30), ("DN2", 0.36, 0.52), ("BA2", 0.37, 0.81)]
+    centres = [(0.3, 0.12), (0.35, 0.31), (0.33, 0.55), (0.28, 0.80)]             # the watches, top to bottom
+    assert assign_by_position(labels, centres) == ["PN2", "BO2", "DN2", "BA2"]
+    assert assign_by_position(labels, list(reversed(centres))) == ["BA2", "DN2", "BO2", "PN2"]
+    assert assign_by_position(labels, centres[:3] + [None]) is None
+    assert assign_by_position(labels[:3], centres) is None                        # count differs: no guess
+
+
+def test_stacked_watches_get_their_own_labels_by_position(tmp_path, monkeypatch):
+    from intake_bot.barcode import Scanned
+    labels = [("ACF9205BFRRGPN2", 0.39, 0.15), ("ACF9205BFRRGBO2", 0.40, 0.30),
+              ("ACF9205BFRRGDN2", 0.36, 0.52), ("ACF9205BFRGRBA2", 0.37, 0.81)]
+    # Claude numbered the stack in a different order than top to bottom: position still wins.
+    centres = [(0.3, 0.80), (0.3, 0.12), (0.3, 0.55), (0.3, 0.31)]
+    items = [f.model_copy(update={"photo_x": x, "photo_y": y}) for f, (x, y) in zip(FIVE[:4], centres)]
+    monkeypatch.setattr(botmod, "scan_barcodes", lambda images, rec=False: Scanned([c for c, *_ in labels], labels))
+    bot, st, sheet = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption="AC 9205BF semua warna 1.750.000 L (rec barcode)", photo=True)), None))
+    group = sorted(st.session_items(st.active_session(1, 2).id), key=lambda i: i.position)
+    assert [i.fields.barcode for i in group] == ["ACF9205BFRGRBA2", "ACF9205BFRRGPN2", "ACF9205BFRRGDN2",
+                                                 "ACF9205BFRRGBO2"]
+    assert "matched to the nearest watch" in last()[0]
+
+
+def test_scan_orders_a_vertical_stack_top_to_bottom():
+    zxingcpp = pytest.importorskip("zxingcpp")
+    Image = pytest.importorskip("PIL.Image")
+    numpy = pytest.importorskip("numpy")
+    photo = Image.new("L", (900, 1800), 255)
+    labels = ["ACF9205BFRRGPN2", "ACF9205BFRRGBO2", "ACF9205BFRRGDN2", "ACF9205BFRGRBA2"]
+    for y, text in zip((1300, 100, 700, 400), labels):           # painted out of order
+        qr = zxingcpp.write_barcode_to_image(zxingcpp.create_barcode(text, zxingcpp.BarcodeFormat.QRCode), scale=4)
+        photo.paste(Image.fromarray(numpy.array(qr)).convert("L"), (300, y))
+    buf = io.BytesIO()
+    photo.save(buf, "JPEG", quality=80)
+    got = scan([buf.getvalue()], thorough=True)
+    assert list(got) == [labels[1], labels[3], labels[2], labels[0]] and len(got.points) == 4
+
+
+def test_vision_reads_item_centres_without_nullables():
+    import json
+    from intake_bot.vision import PhotoBatch, SeenItem, Vision
+    assert "anyOf" not in json.dumps(PhotoBatch.model_json_schema())
+    batch = PhotoBatch(brand="Alexandre Christie", count=2, count_sure=True, notes="", items=[
+        SeenItem(position=2, x=0.3, y=0.8, type="watch", strap_type="", strap_color="", case_color="", dial_color="",
+                 index_type="", manufacturer_sku="", barcode_digits="", uncertain=[], notes=""),
+        SeenItem(position=1, x=0, y=0, type="watch", strap_type="", strap_color="", case_color="", dial_color="",
+                 index_type="", manufacturer_sku="", barcode_digits="", uncertain=[], notes="")])
+    v = Vision.__new__(Vision)
+    v._parse = lambda *a, **k: batch
+    res = v.propose_items([(b"x", "image/jpeg")], None)
+    assert [(f.photo_x, f.photo_y) for f in res.items] == [(None, None), (0.3, 0.8)]   # 0 = unknown

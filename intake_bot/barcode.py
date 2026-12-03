@@ -78,17 +78,75 @@ def take_rec(text: str | None) -> tuple[bool, str | None]:
     return True, cleaned or None
 
 
-def scan(images: list[bytes], thorough: bool = False) -> list[str]:
-    """Distinct codes decoded from the photos, left to right per photo.
+class Scanned(list):
+    """Codes in reading order, plus where each sits (single photo only):
+    `points` = [(code, x, y)] with x, y as fractions (0-1) of the photo."""
+
+    points: list[tuple[str, float, float]]
+
+    def __init__(self, codes=(), points=()):
+        super().__init__(codes)
+        self.points = list(points)
+
+
+def reading_order(points: list[tuple[str, float, float]]) -> list[tuple[str, float, float]]:
+    """Order codes the way the items sit: a row left to right, a stack top to
+    bottom, a grid row by row (each row left to right). Layout is judged by
+    which way the codes spread more."""
+    if len(points) < 2:
+        return list(points)
+    xs, ys = [p[1] for p in points], [p[2] for p in points]
+    sx, sy = max(xs) - min(xs), max(ys) - min(ys)
+    if sy >= 2 * sx:
+        return sorted(points, key=lambda p: (p[2], p[1]))
+    if sx >= 2 * sy:
+        return sorted(points, key=lambda p: (p[1], p[2]))
+    rows: list[list[tuple[str, float, float]]] = []
+    for p in sorted(points, key=lambda p: p[2]):
+        if rows and p[2] - rows[-1][-1][2] <= 0.3 * sy:
+            rows[-1].append(p)
+        else:
+            rows.append([p])
+    return [p for row in rows for p in sorted(row, key=lambda p: p[1])]
+
+
+def assign_by_position(points: list[tuple[str, float, float]],
+                       centres: list[tuple[float, float] | None]) -> list[str] | None:
+    """One code per item: the assignment with the smallest total distance
+    between each item's centre and its label (labels sit on the item's pack).
+    None unless every item has a centre and there are as many codes as items
+    (and not too many to try them all)."""
+    from itertools import permutations
+    n = len(centres)
+    if n < 2 or n > 8 or len(points) != n or any(c is None for c in centres):
+        return None
+    best, best_cost = None, float("inf")
+    for perm in permutations(range(n)):
+        cost = sum((centres[i][0] - points[j][1]) ** 2 + (centres[i][1] - points[j][2]) ** 2
+                   for i, j in enumerate(perm))
+        if cost < best_cost:
+            best, best_cost = perm, cost
+    return [points[j][0] for j in best]
+
+
+def scan(images: list[bytes], thorough: bool = False) -> Scanned:
+    """Distinct codes decoded from the photos, in reading order per photo.
     Linear barcodes and QR / DataMatrix labels (many brands print the item
     code as a QR). A QR that isn't a product code (a warranty card's URL) fails
     `clean` and is skipped. `thorough` also scans zoomed-in tiles, for small
     labels the whole-photo pass misses."""
-    return [code for code, _ in scan_placed(images, thorough)]
+    placed = scan_placed(images, thorough)
+    codes: list[str] = []
+    for n in sorted({n for _, (n, _, _) in placed}):
+        codes += [c for c, _, _ in reading_order([(c, x, y) for c, (m, x, y) in placed if m == n])]
+    points = [(c, x, y) for c, (_, x, y) in placed] if len(images) == 1 else []
+    return Scanned(codes, reading_order(points))
 
 
-def _tiles(w: int, h: int, cols: int = 4, rows: int = 2, overlap: float = 0.35):
-    """Overlapping (left, top, right, bottom) boxes covering the photo."""
+def _tiles(w: int, h: int, overlap: float = 0.35):
+    """Overlapping (left, top, right, bottom) boxes covering the photo: more
+    columns on a wide photo, more rows on a tall one."""
+    cols, rows = (4, 2) if w >= h else (2, 4)
     tw, th = w / cols, h / rows
     for r in range(rows):
         for c in range(cols):
@@ -97,9 +155,9 @@ def _tiles(w: int, h: int, cols: int = 4, rows: int = 2, overlap: float = 0.35):
 
 
 def scan_placed(images: list[bytes], thorough: bool = False) -> list[tuple[str, tuple[int, float, float]]]:
-    """Distinct codes with where they sit: (code, (photo, x, y)) sorted photo
-    by photo, then left to right, then top to bottom: the order the bot lists
-    watches in."""
+    """Distinct codes with where they sit: (code, (photo, x, y)), x and y as
+    fractions of the photo's width and height. Unordered within a photo (see
+    reading_order)."""
     try:
         import zxingcpp
         from PIL import Image
@@ -121,6 +179,7 @@ def scan_placed(images: list[bytes], thorough: bool = False) -> list[tuple[str, 
                     tile = tile.resize((tile.width * zoom, tile.height * zoom), Image.LANCZOS)
                     hits += [(r.text, box[0] + r.position.top_left.x / zoom, box[1] + r.position.top_left.y / zoom)
                              for r in zxingcpp.read_barcodes(tile, formats=zxingcpp.BarcodeFormat.All)]
+            w, h = gray.size
         except Exception as err:
             log.warning("Barcode scan failed on one photo: %s", err)
             continue
@@ -128,8 +187,8 @@ def scan_placed(images: list[bytes], thorough: bool = False) -> list[tuple[str, 
         for text, x, y in hits:
             code = clean(text)
             if code and code not in seen_here and all(code != c for c, _ in found):
-                seen_here[code] = (x, y)
-        for code, (x, y) in sorted(seen_here.items(), key=lambda kv: (kv[1][0], kv[1][1])):
+                seen_here[code] = (x / w, y / h)
+        for code, (x, y) in seen_here.items():
             found.append((code, (n, x, y)))
     return found
 

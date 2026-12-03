@@ -93,8 +93,11 @@ Seiko JD 250k sku QXA756W        (JD or "clock" = a clock)
   - **`(rec barcode)` in the caption** (also `rec bc`, `rekam barcode`)
     means "the photo shows the labels: record them". The bot then also scans
     zoomed-in parts of the photo (about 1 s), so small labels are found, and
-    for **several watches in one photo** it gives the codes out **left to
-    right** in the order of the watches, each marked ❓ to glance at.
+    for **several watches in one photo** it matches each code to the **watch
+    it sits on** (using where Claude saw each watch; a row of watches or a
+    stack, top to bottom, both work), each marked ❓ to glance at. If it has
+    no positions it uses reading order: a row left to right, a stack top to
+    bottom, a grid row by row. Watches are numbered the same way.
     Example: `AC 9205BF semua warna 1.750.000 L (rec barcode)`. If it finds
     a different number of codes than watches, or none, it says so and
     doesn't guess: set them by number, `3 barcode <code>`.

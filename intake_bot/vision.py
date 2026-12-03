@@ -61,8 +61,10 @@ into notes as "tag cipher: EBB". Do not try to decode it.
 - dial_color and index_type: the dial's color and the hour-marker style (Numeral, Baton, Roman), \
 if you can see them. Null if not visible or not in the list.
 - Never fill gender, prices, quantity, ref_code or category. Those come from staff, not the photo.
-- A photo may show SEVERAL items side by side. Count them and give one entry per item, left to right
-(then top to bottom), position 1, 2, 3 … Set count_sure to false if items overlap, are cut off or hidden,
+- A photo may show SEVERAL items. Count them and give one entry per item, position 1, 2, 3 … in reading
+order: items in a row go left to right; items stacked in a column go TOP to BOTTOM; a grid goes row by row
+from the top, each row left to right. Also give each item's centre as x and y (fractions of the photo's
+width and height, e.g. x 0.4, y 0.15 = 40 % from the left, 15 % from the top); 0 if you can't tell. Set count_sure to false if items overlap, are cut off or hidden,
 or you are not sure of the count. Identical-looking items are still separate entries.
 - A bracelet mixing silver links with rose-gold or gold links is "Rantai Kombi"; its strap_color is the
 accent color (Rose Gold / Gold) and case_color is the case metal (often Silver).
@@ -101,6 +103,8 @@ class SeenItem(BaseModel):
     them stays far under the API's limit on nullable fields."""
 
     position: int
+    x: float            # centre of this item as a fraction of the photo's width (0 = left edge), 0 if unknown
+    y: float            # centre as a fraction of the photo's height (0 = top edge), 0 if unknown
     type: Literal["", "watch", "clock"]
     strap_type: str
     strap_color: str
@@ -281,6 +285,7 @@ class Vision:
                 manufacturer_sku=it.manufacturer_sku or None, photo_dial_color=it.dial_color or None,
                 photo_index_type=it.index_type or None, notes=it.notes or None,
                 barcode=re.sub(r"\D", "", it.barcode_digits) or None,
+                photo_x=it.x if 0 < it.x <= 1 else None, photo_y=it.y if 0 < it.y <= 1 else None,
                 uncertain=[rename.get(u, u) for u in it.uncertain if u not in NOT_FROM_PHOTO]))
         return PhotoResult(count=max(batch.count, len(items)), count_sure=batch.count_sure and batch.count == len(items),
                            items=items or [ItemFields(notes="No item recognised in the photo.")],

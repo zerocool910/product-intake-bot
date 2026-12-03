@@ -969,18 +969,24 @@ class IntakeBot(SalesMixin):
         no item got are listed for staff to place ("3 barcode …").
 
         With "rec barcode" and exactly as many decoded barcodes as watches, they
-        are given out left to right (the order the watches are numbered in),
-        each marked ❓ because the order is a guess staff should glance at."""
-        from .barcode import gtin_ok
+        are matched to watches, each marked ❓ because it is a guess staff should
+        glance at: by position (each label to the nearest watch, using where
+        Claude saw each watch) when every watch has a position, else in reading
+        order (a row left to right, a stack top to bottom, a grid row by row)."""
+        from .barcode import assign_by_position, gtin_ok
         if rec and len(scanned) == len(items) > 1:
+            points = getattr(scanned, "points", [])
+            centres = [(f.photo_x, f.photo_y) if f.photo_x and f.photo_y else None for f in items]
+            by_position = assign_by_position(points, centres) if points else None
+            codes, how = (by_position, "matched to the nearest watch in the photo") if by_position else \
+                (list(scanned), "assigned in reading order (a row left to right, a stack top to bottom)")
             out = []
-            for f, code in zip(items, scanned):
+            for f, code in zip(items, codes):
                 data = f.model_dump()
                 data["barcode"] = code
                 data["uncertain"] = [u for u in f.uncertain if u != "barcode"] + ["barcode"]
                 out.append(ItemFields(**data))
-            return out, ("barcode: assigned left to right in the order of the watches; ❓ = check each against "
-                         "its tag, fix with \"3 barcode <digits>\"")
+            return out, f"barcode: {how}; ❓ = check each against its tag, fix with \"3 barcode <digits>\""
         out, used = [], set()
         for f in items:
             data = f.model_dump()

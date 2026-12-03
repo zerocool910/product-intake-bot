@@ -89,6 +89,10 @@ class ItemFields(BaseModel):
     # Staff picked the existing product without descriptor (base reference)
     # from the bot's "which one?" buttons.
     reference_choice: Optional[str] = None
+    # Where the item sits in its photo (fractions 0-1), from Claude: used to
+    # match a scanned barcode / QR label to the watch it belongs to.
+    photo_x: Optional[float] = None
+    photo_y: Optional[float] = None
     # Not an import column yet (bot column "barcode"). From the photo scan,
     # Claude's reading (check digit verified) or typed by staff.
     barcode: Optional[str] = None
