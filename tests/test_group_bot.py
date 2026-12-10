@@ -377,3 +377,39 @@ def test_line_count_not_matching_watch_count_is_said_once(tmp_path):
     assert "supplied_price is missing" not in text and "caption line(s) for" not in text
     assert not any("Confirm" in k for k in keys)
     assert "ACF1007MDBBRBA —" not in text.split("\n")[0]
+
+
+def _w(strap, case, dial):
+    return ItemFields(type="watch", brand="Alexandre Christie", strap_type="Stainless St.", strap_color=strap,
+                      case_color=case, photo_dial_color=dial)
+
+
+def test_colour_lines_price_each_watch_and_the_summary_shows_the_caption_check(tmp_path):
+    cap = "AC 6239MC\nSilver 2.700.000 G\nBlack 2.800.000 G\nBlack Rose Gold 2.800.000 G"
+    items = [_w("Silver", "Black", "White"), _w("Silver", "Black", "Black"), _w("Black", "Black", "Black"),
+             _w("Black", "Rose Gold", "Black")]
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=cap, photo=True)), None))
+    shown = last()[0]
+    prices = [l.strip().split(" ")[0] for l in shown.splitlines() if l.startswith("    Rp")]
+    assert prices == ["Rp2,700,000", "Rp2,700,000", "Rp2,800,000", "Rp2,800,000"]
+    assert "Caption check" in shown and "Silver 2.700.000 G → 1,2" in shown and "Black Rose Gold 2.800.000 G → 4" in shown
+
+
+def test_a_caption_line_no_watch_matched_is_flagged_and_blocks_confirm(tmp_path):
+    cap = "AC 6239MC\nSilver 2.700.000 G\nGold 2.900.000 G"
+    items = [_w("Silver", "Silver", "White"), _w("Silver", "Silver", "Black")]
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=cap, photo=True)), None))
+    text, keys = last()
+    assert "Caption line not used" in text and "Gold 2.900.000 G" in text
+    assert not any("Confirm" in k for k in keys)
+
+
+def test_unreadable_colour_line_does_not_leak_its_price_to_every_watch(tmp_path):
+    cap = "AC 6239MC\nSilver 2.700.000 G\nBlak Rosegoldd 2.800.000 G"
+    items = [_w("Silver", "Silver", "White"), _w("Black", "Rose Gold", "Black")]
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=cap, photo=True)), None))
+    text, keys = last()
+    assert text.count("Rp2,800,000") == 0 and "Caption line not used" in text

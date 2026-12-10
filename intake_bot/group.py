@@ -174,6 +174,7 @@ class VariantRule:
         self.line, self.colors, self.full, self.two_tone, self.fields = line, colors, full, two_tone, fields
         self.problem = problem          # e.g. an unreadable price: items it matches are flagged
         self.read_as = read_as or []    # typo corrections, e.g. "'Rose Golf' read as Rose Gold"
+        self.combo = False              # "Black Rose Gold": two colours of one watch (strap + case), not alternatives
         self.dial = False               # a "<brand> <ref> dial <colour> <gender> <price>" line: one watch each
 
     def matches(self, f: ItemFields) -> int:
@@ -184,15 +185,38 @@ class VariantRule:
             return 3 if (f.strap_type or "").lower() == "rantai kombi" else 0
         if self.full:
             return 4 if any(same(f.strap_color, c) and same(f.case_color, c) for c in self.colors) else 0
+        if self.combo and len(self.colors) >= 2:
+            a, b = self.colors[:2]
+            ok = (same(f.strap_color, a) and same(f.case_color, b)) or (same(f.case_color, a) and same(f.strap_color, b))
+            return 5 if ok else 0
+        if any(same(f.strap_color, c) and same(f.case_color, c) for c in self.colors):
+            return 4
+        if any(same(f.strap_color, c) for c in self.colors):
+            return 3   # the bracelet / strap colour is what a caption names first
         if any(same(f.case_color, c) for c in self.colors):
             return 2
-        if not f.case_color and any(same(f.strap_color, c) for c in self.colors):
-            return 1
         return 0
 
 
 _SEP = re.compile(r"\s*(?:/|,|&|\+|\bdan\b|\band\b|\bor\b|\batau\b)\s*", re.I)
 _NUMBERISH = re.compile(r"(?<![\w.,])\d[\d.,]*\d(?:\s*(?:k|rb|jt|juta|ribu))?(?![\w.,])", re.I)
+
+
+def _phrase_colors(catalog: Catalog, text: str) -> list[str]:
+    """'Black Rose Gold' -> ['Black', 'Rose Gold'] when every word belongs to a known colour name
+    (longest names first); [] if it isn't one colour or a clean run of colours."""
+    names = {c.name.lower(): c.name for c in catalog.colors.items}
+    names.update({c.code.lower(): c.name for c in catalog.colors.items})
+    words, out = text.lower().split(), []
+    while words:
+        for n in range(len(words), 0, -1):
+            if " ".join(words[:n]) in names:
+                out.append(names[" ".join(words[:n])])
+                words = words[n:]
+                break
+        else:
+            return []
+    return out
 
 
 def _read_colors(catalog: Catalog, text: str) -> tuple[list[str], list[str], list[str]]:
@@ -226,7 +250,7 @@ def split_variant_lines(catalog: Catalog, caption: str | None, parse) -> tuple[s
     from .caption import parse_price
     if not caption:
         return "", []
-    common, rules, branded = [], [], []
+    common, rules, branded, orphans = [], [], [], []
     for lineno, raw in enumerate(caption.splitlines()):
         line = " ".join(raw.split())
         if not line:
@@ -237,7 +261,10 @@ def split_variant_lines(catalog: Catalog, caption: str | None, parse) -> tuple[s
         two_tone = bool(_TWO_TONE.match(rest))
         # The colour part: everything before the first number / gender word.
         head = re.split(r"(?<!\w)(?:\d|G/L\b|G\b|L\b|A\b|gents\b|ladies\b|unisex\b)", rest, maxsplit=1)[0]
-        colors, read_as, unknown = ([], [], []) if two_tone else _read_colors(catalog, head)
+        phrase = [] if (two_tone or _SEP.search(head)) else _phrase_colors(catalog, head.strip())
+        combo = len(phrase) >= 2
+        colors, read_as, unknown = (phrase, [], []) if combo else \
+            ([], [], []) if two_tone else _read_colors(catalog, head)
         fields = parse(catalog, line)
         if (dm := _DIAL_LINE.search(line)) and (fields.gender or fields.supplied_price is not None
                                                 or fields.selling_price is not None):
@@ -265,14 +292,24 @@ def split_variant_lines(catalog: Catalog, caption: str | None, parse) -> tuple[s
                 problem = f"price '{bad[0]}' in \"{line}\" isn't a valid number"
             elif unknown:
                 problem = f"colour '{unknown[0]}' in \"{line}\" not recognised"
-            rules.append(VariantRule(line, colors, full and not two_tone, two_tone, ItemFields(**data),
-                                     problem, read_as))
+            rule = VariantRule(line, colors, full and not two_tone, two_tone, ItemFields(**data), problem, read_as)
+            rule.combo, rule.lineno = combo, lineno
+            rules.append(rule)
         else:
             common.append(raw)
+            if (unknown and has_values and not fields.brand and not _FULL.match(line)
+                    and not re.search(r"warna|colou?r", head, re.I)):
+                orphans.append((lineno, raw, line, unknown[0]))
             starts_with_model = bool(fields.brand or fields.ref_code or fields.manufacturer_sku)
             if starts_with_model and (fields.supplied_price is not None or fields.selling_price is not None
                                       or fields.gender):
                 branded.append((lineno, raw, fields))
+    if rules:
+        for lineno, raw, line, word in orphans:   # an unreadable colour must not leak its price into every watch
+            common.remove(raw)
+            rule = VariantRule(line, [], False, False, ItemFields(), f"colour '{word}' in \"{line}\" not recognised")
+            rule.lineno = lineno
+            rules.append(rule)
     model_dial_lines = sum(1 for r in rules if getattr(r, 'starts_with_model', False))
     if len(branded) + model_dial_lines >= 2:
         # The model repeated at the start of several lines (each with a price or gender): one watch per
@@ -300,7 +337,7 @@ def apply_rules(items: list[ItemFields], rules: list[VariantRule]) -> tuple[list
             return items, problems
         items, more = apply_rules(items, rules)
         return items, {**more, **problems}
-    out, problems = [], {}
+    out, problems, used = [], {}, set()
     for i, f in enumerate(items):
         scored = sorted(((r.matches(f), n) for n, r in enumerate(rules)), reverse=True)
         best = [n for s, n in scored if s and s == scored[0][0]]
@@ -314,9 +351,14 @@ def apply_rules(items: list[ItemFields], rules: list[VariantRule]) -> tuple[list
             problems[i] = "matches two caption lines: " + " / ".join(rules[n].line for n in best)
         else:
             rule = rules[best[0]]
-            out.append(f.merged(rule.fields))
+            used.add(best[0])
+            out.append(f.merged(rule.fields).model_copy(update={"caption_line": rule.line}))
             if rule.problem:
                 problems[i] = rule.problem
+    unused = [r for n, r in enumerate(rules) if n not in used]
+    if rules and unused:   # validation: every caption line has to land on at least one watch
+        problems[-2] = "; ".join(f"\"{r.line}\" " + (f"({r.problem.split(' in ')[0]})" if r.problem else
+                                                      "matched no watch") for r in unused)
     return out, problems
 
 
@@ -364,7 +406,7 @@ def _apply_dial_rules(items: list[ItemFields], rules: list[VariantRule]) -> tupl
                 problems[i] = "no caption line for this watch (lines: %d, watches: %d)" % (len(rules), len(items))
     out = []
     for i, f in enumerate(items):
-        out.append(f.merged(pairs[i].fields) if i in pairs else f)
+        out.append(f.merged(pairs[i].fields).model_copy(update={"caption_line": pairs[i].line}) if i in pairs else f)
     return out, problems
 
 

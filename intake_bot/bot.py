@@ -1037,12 +1037,14 @@ class IntakeBot(SalesMixin):
             guess = apply_change(items[n], {"gender": g})
             items[n] = guess.model_copy(update={"uncertain": [*guess.uncertain, "gender"]})
         mismatch = unmatched.pop(-1, None)
+        unused = unmatched.pop(-2, None)
         for n, problem in unmatched.items():
             note = f"{items[n].notes or ''} [caption: {problem}]".strip()
             items[n] = apply_change(items[n], {"notes": note})
         group_notes = " ".join(filter(None, [result.notes, *(f"[caption {x}]" for x in read_as),
                                              barcode_note and f"[{barcode_note}]",
-                                             mismatch and f"[captionmismatch {mismatch}]"])) or None
+                                             mismatch and f"[captionmismatch {mismatch}]",
+                                             unused and f"[captionunused {unused}]"])) or None
         self.store.create_group(base_id, first.chat_id, user.id, session_id, result.count, result.count_sure,
                                 total, group_notes)
         if gender_note:
@@ -1151,6 +1153,15 @@ class IntakeBot(SalesMixin):
         mismatch = re.search(r"\[captionmismatch ([^\]]*)\]", group.notes or "")
         if mismatch:
             lines.append(f"❗ <b>{e(mismatch.group(1))}</b>")
+        unused = re.search(r"\[captionunused ([^\]]*)\]", group.notes or "")
+        if unused:
+            lines.append(f"❗ <b>Caption line not used:</b> {e(unused.group(1))}. Fix the caption or set the watches by number.")
+        used_lines: dict[str, list[int]] = {}
+        for i in items:
+            if i.fields.caption_line:
+                used_lines.setdefault(i.fields.caption_line, []).append(i.position)
+        if len(used_lines) > 1:
+            lines.append("📝 Caption check: " + " · ".join(f"{e(k)} → {','.join(map(str, v))}" for k, v in used_lines.items()))
         for bc in re.findall(r"\[(barcode[^\]]*)\]", group.notes or ""):
             lines.append(f"▮ {e(bc)}")
         genders = {i.fields.gender for i in items}
@@ -1166,7 +1177,7 @@ class IntakeBot(SalesMixin):
         count_ok, count_line = count_check(group.seen_count, bool(group.count_sure), group.caption_total,
                                            bool(group.count_ok), [i.fields for i in items])
         lines += [count_line, ""]
-        all_ok = count_ok and None not in genders and not mismatch
+        all_ok = count_ok and None not in genders and not mismatch and not unused
         size_warn = {items[k].position: v for k, v in size_check([i.fields for i in items]).items()}
         for i in items:
             f, r = i.fields, review(self.catalog, i.fields)
@@ -1185,6 +1196,8 @@ class IntakeBot(SalesMixin):
                          else "no price")
                 hbb = f" (HBB Rp{r.hbb:,.0f})" if r.hbb is not None else ""
                 lines.append(f"    {e(money)}{hbb} · {e(g.code if g else '? gender')}")
+            if f.caption_line and len(used_lines) > 1:
+                lines.append(f"    ↳ caption: {e(f.caption_line)}")
             if "[caption:" in (f.notes or ""):
                 lines.append(f"    ⚠️ {e(f.notes[f.notes.index('[caption:') + 10:].rstrip(']'))} — "
                              f"reply with its price, e.g. \"{i.position} 1.234.000\"")
