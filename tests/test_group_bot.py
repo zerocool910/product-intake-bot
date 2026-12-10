@@ -413,3 +413,67 @@ def test_unreadable_colour_line_does_not_leak_its_price_to_every_watch(tmp_path)
     run(bot.photo(upd(Msg(caption=cap, photo=True)), None))
     text, keys = last()
     assert text.count("Rp2,800,000") == 0 and "Caption line not used" in text
+
+
+# --- the fixed caption pattern for AC / EXP / CA (structured.py) ---
+
+PATTERN = ("AC 6141MD\n1 pcs SS Silver Bd Silver dial White G 1.900.000\n"
+           "1 pcs SS Black Bd Rose Gold G 2.100.000")
+
+
+def test_pattern_parser_reads_every_field():
+    from intake_bot.structured import parse_structured
+    st = parse_structured(Catalog.load(), PATTERN)
+    assert not st.problems and st.total == 2 and st.ref_code == "6141MD"
+    a, b = (l.fields for l in st.lines)
+    assert (a.strap_type, a.strap_color, a.case_color, a.dial_color, a.gender, a.supplied_price) == \
+        ("Stainless St.", "Silver", "Silver", "White", "Gents", 1900000)
+    assert (b.strap_color, b.case_color, b.dial_color, b.supplied_price, b.quantity) == ("Black", "Rose Gold", None, 2100000, 1)
+
+
+def test_pattern_parser_reports_bad_lines_not_guesses():
+    from intake_bot.structured import parse_structured
+    st = parse_structured(Catalog.load(), "AC 6141MD\n1 pcs SS Silvr Bd Silver G 1.900.000\n"
+                                          "2 pcs SS Black Rose Gold G 2.100.000\n1 pcs SS Black Bd Black dial White 2.100.000")
+    assert len(st.problems) == 3
+    assert any("strap colour" in p for p in st.problems) and any("Bd" in p for p in st.problems)
+    assert any("gender" in p for p in st.problems)
+
+
+def test_not_the_pattern_falls_back_to_the_normal_parser():
+    from intake_bot.structured import parse_structured
+    assert parse_structured(Catalog.load(), "AC 5014\nSemua warna 2.000.000\n6 pcs") is None
+    assert parse_structured(Catalog.load(), "Seiko SRPD53K1 1.250.000 G") is None
+
+
+def test_pattern_caption_builds_one_item_per_line_and_validates_against_the_photo(tmp_path):
+    items = [_w("Black", "Rose Gold", "Black"), _w("Silver", "Silver", "White")]    # photo order differs
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=PATTERN, photo=True)), None))
+    text, keys = last()
+    assert "AC6141MDSS18C18Gdi01" in text and "Rp1,900,000" in text and "Rp2,100,000" in text
+    assert "captioncheck" not in text and "check the photo against the caption" not in text
+    assert any("Confirm" in k for k in keys)
+
+
+def test_pattern_caption_warns_when_the_photo_disagrees(tmp_path):
+    items = [_w("Silver", "Silver", "Black"), _w("Black", "Black", "Black")]
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=PATTERN, photo=True)), None))
+    text, keys = last()
+    assert "check the photo against the caption" in text and "dial Black (caption White)" in text
+
+
+def test_pattern_caption_count_must_match_the_photo(tmp_path):
+    items = [_w("Silver", "Silver", "White")]
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=PATTERN, photo=True)), None))
+    text, keys = last()
+    assert "the caption lists 2 pcs but I see 1 watch" in text and not any("Confirm" in k for k in keys)
+
+
+def test_bad_pattern_caption_is_rejected_before_reading_the_photo(tmp_path):
+    items = [_w("Silver", "Silver", "White")]
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption="AC 6141MD\n1 pcs SS Silver Silver G 1.900.000", photo=True)), None))
+    assert "Caption not accepted" in last()[0] and "Bd" in last()[0]

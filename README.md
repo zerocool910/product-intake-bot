@@ -62,6 +62,18 @@ Seiko JD 250k sku QXA756W        (JD or "clock" = a clock)
   save until the pieces match the caption total, or staff confirm the count.
   Gender is proposed from the model's existing products, else asked once.
   For AC/EXP/CA the model number after the brand is the ref (`Ac 5014`).
+- **Fixed caption pattern for AC / EXP / CA** (recommended; every word is checked, nothing guessed):
+  ```
+  AC 6141MD
+  1 pcs SS Silver Bd Silver dial White G 1.900.000
+  1 pcs SS Black Bd Rose Gold G 2.100.000
+  ```
+  Header = brand + model; then one line per variant: qty pcs, strap type, strap colour, `Bd`, case
+  colour, dial / crown / index if it tells watches apart, gender, price. A line the bot can't read
+  fully is rejected with the reason before the photo is read. The caption's values always win; the
+  photo is only checked against them (colour differences are shown as warnings; the pieces in the
+  caption must equal the watches seen, else Confirm waits for you). A bare `new product` line is
+  accepted and ignored: the product master decides new or restock.
 - **Caption check**: colour lines match the strap/bracelet colour first, then the case; two colours in one
   line (`Black Rose Gold`) mean one watch with both. The summary shows each watch's caption line and a
   `Caption check` row; a caption line no watch used (or a colour it can't read) is flagged and blocks Confirm.

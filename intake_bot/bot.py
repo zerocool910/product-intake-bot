@@ -34,6 +34,7 @@ from .session import END_LABEL, RECAP_LABEL, greeting, staged_recap, summary as 
 from .sales_bot import SALES_HELP, SalesMixin
 from .sheet import Sheet
 from .store import Intake, Store
+from .structured import FORMAT_HELP, match_to_photo, parse_structured, photo_differences
 from .group import (apply_change, apply_rules, count_check, descriptors_within_group, gender_from_codes, gender_from_size, size_check,
                     parse_command, quick_change, split_caption, split_variant_lines)
 from .vision import PhotoResult, Vision, VisionError
@@ -564,6 +565,13 @@ class IntakeBot(SalesMixin):
         user = first.from_user
         caption = next((m.caption for m in messages if m.caption), None)
         rec, caption = take_rec(caption)     # "(rec barcode)": record the barcode(s) from the photos
+        structured = parse_structured(self.catalog, caption)
+        if structured and structured.problems:
+            await first.reply_text("❗ <b>Caption not accepted</b>, nothing was read:\n"
+                                   + "\n".join(f"• {html.escape(p)}" for p in structured.problems)
+                                   + "\n\n" + FORMAT_HELP + "\nFix the caption and send the photo again.",
+                                   parse_mode=ParseMode.HTML)
+            return
         intake_id = self.store.new_id()
         status = await first.reply_text("Looking at the photo…" + (" (reading the barcode too)" if rec else ""))
 
@@ -583,9 +591,10 @@ class IntakeBot(SalesMixin):
             result = PhotoResult(count=1, count_sure=True, items=[ItemFields(notes=f"Photo not read: {e}")], notes="")
         scanned = await asyncio.to_thread(scan_barcodes, [d for d, _ in images], rec)
 
-        if len(result.items) > 1:
+        if structured or len(result.items) > 1:
             await status.delete()
-            await self._start_group(first, user, session_id, intake_id, result, caption, paths, scanned, rec)
+            await self._start_group(first, user, session_id, intake_id, result, caption, paths, scanned, rec,
+                                    structured)
             return
         proposed = self._with_barcode(result.items[0], scanned)
         if rec and not proposed.barcode and not scanned:
@@ -1011,14 +1020,19 @@ class IntakeBot(SalesMixin):
 
     async def _start_group(self, first: Message, user, session_id: int | None, base_id: str,
                            result: PhotoResult, caption: str | None, paths: list[str],
-                           scanned: list[str] | None = None, rec: bool = False) -> None:
-        common, rules = split_variant_lines(self.catalog, caption, parse_caption)
-        cap, total = split_caption(parse_caption(self.catalog, common))
-        cap = cap.model_copy(update={"barcode": None})  # one typed barcode can't be every watch's
+                           scanned: list[str] | None = None, rec: bool = False, structured=None) -> None:
         seen_items, barcode_note = self._group_barcodes(result.items, scanned or [], rec)
-        items = [seen.merged(cap) for seen in seen_items]
-        items, unmatched = apply_rules(items, rules)
-        read_as = [x for r in rules for x in r.read_as]
+        read_as: list[str] = []
+        if structured:
+            items, total, unmatched = self._structured_items(structured, seen_items, result)
+            rules = []
+        else:
+            common, rules = split_variant_lines(self.catalog, caption, parse_caption)
+            cap, total = split_caption(parse_caption(self.catalog, common))
+            cap = cap.model_copy(update={"barcode": None})  # one typed barcode can't be every watch's
+            items = [seen.merged(cap) for seen in seen_items]
+            items, unmatched = apply_rules(items, rules)
+            read_as = [x for r in rules for x in r.read_as]
         items = [apply_sale_price(self.catalog, f) for f in items]
         barcode_note = "; ".join(filter(None, [barcode_note, self._fit_labels(items)])) or None
         gender_note = None
@@ -1038,13 +1052,15 @@ class IntakeBot(SalesMixin):
             items[n] = guess.model_copy(update={"uncertain": [*guess.uncertain, "gender"]})
         mismatch = unmatched.pop(-1, None)
         unused = unmatched.pop(-2, None)
+        photo_count = unmatched.pop(-3, None)
         for n, problem in unmatched.items():
             note = f"{items[n].notes or ''} [caption: {problem}]".strip()
             items[n] = apply_change(items[n], {"notes": note})
         group_notes = " ".join(filter(None, [result.notes, *(f"[caption {x}]" for x in read_as),
                                              barcode_note and f"[{barcode_note}]",
                                              mismatch and f"[captionmismatch {mismatch}]",
-                                             unused and f"[captionunused {unused}]"])) or None
+                                             unused and f"[captionunused {unused}]",
+                                             photo_count and f"[photocount {photo_count}]"])) or None
         self.store.create_group(base_id, first.chat_id, user.id, session_id, result.count, result.count_sure,
                                 total, group_notes)
         if gender_note:
@@ -1053,6 +1069,26 @@ class IntakeBot(SalesMixin):
             self.store.create(f"{base_id}-{pos}", first.chat_id, user.id, user.full_name, f, paths, session_id,
                               group_id=base_id, position=pos)
         await self._send_group_summary(first, base_id)
+
+    def _structured_items(self, st, seen_items: list[ItemFields], result) -> tuple[list[ItemFields], int, dict]:
+        """One item per caption line (qty from the line). Each takes the photo data (barcode, size,
+        position) of the watch it matches by colour; the caption's values always win, the photo
+        is only checked against them. Returns (items, total pcs, extra problems)."""
+        matched = match_to_photo(st.lines, seen_items)
+        items, problems = [], {}
+        for n, (line, seen) in enumerate(zip(st.lines, matched)):
+            f = (seen or ItemFields()).merged(line.fields).model_copy(update={"caption_line": line.text})
+            if seen:
+                diff = photo_differences(line, seen)
+                if diff:
+                    f = f.model_copy(update={"notes": f"{f.notes or ''} [captioncheck: photo shows "
+                                                      f"{', '.join(diff)}]".strip()})
+            items.append(f)
+        seen_n = len(seen_items)
+        if seen_n != st.total or not result.count_sure:
+            problems[-3] = (f"the caption lists {st.total} pcs but I see {seen_n} watch(es) in the photo"
+                            + ("" if result.count_sure else " (and I'm not sure of that count)"))
+        return items, st.total, problems
 
     @staticmethod
     def _fit_labels(items: list[ItemFields]) -> str | None:
@@ -1176,6 +1212,11 @@ class IntakeBot(SalesMixin):
             lines.append(f"Gender: <b>{e(', '.join(sorted(g for g in genders if g)))}</b>{src}")
         count_ok, count_line = count_check(group.seen_count, bool(group.count_sure), group.caption_total,
                                            bool(group.count_ok), [i.fields for i in items])
+        photo_count = re.search(r"\[photocount ([^\]]*)\]", group.notes or "")
+        if photo_count and not group.count_ok:
+            count_ok = False
+            count_line = (f"⚠️ <b>{e(photo_count.group(1))}</b>. Fix the caption (send again), remove extras "
+                          f"(\"hapus 3\"), or tap the button if the caption is right.")
         lines += [count_line, ""]
         all_ok = count_ok and None not in genders and not mismatch and not unused
         size_warn = {items[k].position: v for k, v in size_check([i.fields for i in items]).items()}
@@ -1196,6 +1237,9 @@ class IntakeBot(SalesMixin):
                          else "no price")
                 hbb = f" (HBB Rp{r.hbb:,.0f})" if r.hbb is not None else ""
                 lines.append(f"    {e(money)}{hbb} · {e(g.code if g else '? gender')}")
+            if "[captioncheck:" in (f.notes or ""):
+                chk = re.search(r"\[captioncheck: ([^\]]*)\]", f.notes).group(1)
+                lines.append(f"    ⚠️ {e(chk)}: check the photo against the caption")
             if f.caption_line and len(used_lines) > 1:
                 lines.append(f"    ↳ caption: {e(f.caption_line)}")
             if "[caption:" in (f.notes or ""):
