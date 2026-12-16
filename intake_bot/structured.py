@@ -56,8 +56,35 @@ class Structured:
         return sum(l.quantity for l in self.lines)
 
 
+# Shop shorthand. "Kombi" is the two-tone bracelet (strap type Rantai Kombi); a leading SS
+# ("SS Kombi RG") only says it is steel and is absorbed. The strap colour of a Kombi is its accent.
+_KOMBI = {"kombi", "combi", "dt", "twotone", "two-tone"}
+_COLOR_ALIAS = {"rg": "Rose Gold", "rosegold": "Rose Gold", "rsg": "Rose Gold", "gd": "Gold",
+                "slv": "Silver", "sil": "Silver", "blk": "Black", "wht": "White"}
+
+
 def _norm(word: str) -> str:
     return word.lower().strip(",;")
+
+
+def _take_color(catalog: Catalog, words: list[str]):
+    """A colour by name, code or shop shorthand (RG, Sil, Blk) -> (colour, rest)."""
+    if words and (name := _COLOR_ALIAS.get(_norm(words[0]))):
+        if (item := catalog.colors.get(name)):
+            return item, words[1:]
+    return _take(catalog.colors, words)
+
+
+def _take_strap(catalog: Catalog, words: list[str]):
+    """Strap type, with Kombi / Combi / DT / Two tone = Rantai Kombi (also after SS)."""
+    ws = list(words)
+    if len(ws) > 1 and _norm(ws[0]) in ("ss", "stainless") and (_norm(ws[1]) in _KOMBI or _norm(ws[1]) == "two"):
+        ws = ws[1:]
+    if ws and _norm(ws[0]) in _KOMBI:
+        return catalog.strap_types.get("Rantai Kombi"), ws[1:]
+    if len(ws) > 1 and _norm(ws[0]) == "two" and _norm(ws[1]) in ("tone", "tone,"):
+        return catalog.strap_types.get("Rantai Kombi"), ws[2:]
+    return _take(catalog.strap_types, words)
 
 
 def _take(lookup, words: list[str]):
@@ -99,25 +126,25 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
         return None, [f"\"{text}\": quantity must be at least 1"]
     data: dict = {"type": "watch", "brand": brand.name, "ref_code": ref, "quantity": qty}
 
-    strap, words = _take(catalog.strap_types, words)
-    if strap:
-        data["strap_type"] = strap.name
-    else:
-        problems.append(f"strap type not recognised ('{words[0] if words else ''}')")
-    strap_col, words = _take(catalog.colors, words)
-    if strap_col:
-        data["strap_color"] = strap_col.name
-    elif strap:
-        problems.append(f"strap colour not recognised ('{words[0] if words else ''}')")
-    if words and _norm(words[0]) in ("bd", "bd.", "case"):
-        words = words[1:]
-        case_col, words = _take(catalog.colors, words)
-        if case_col:
-            data["case_color"] = case_col.name
-        else:
-            problems.append(f"case colour after Bd not recognised ('{words[0] if words else ''}')")
-    else:
-        problems.append("\"Bd\" (then the case colour) is missing after the strap colour")
+    # The strap / case part is read in order; the first thing that doesn't fit ends the check of the
+    # line, so one typo isn't followed by a pile of consequences.
+    def stop(msg: str):
+        return None, [f"\"{text}\": {msg}"]
+
+    strap, words = _take_strap(catalog, words)
+    if not strap:
+        return stop(f"strap type not recognised ('{words[0] if words else ''}'); use SS, LS, RB, Kombi …")
+    data["strap_type"] = strap.name
+    strap_col, words = _take_color(catalog, words)
+    if not strap_col:
+        return stop(f"strap colour not recognised ('{words[0] if words else ''}')")
+    data["strap_color"] = strap_col.name
+    if not (words and _norm(words[0]) in ("bd", "bd.", "case")):
+        return stop("\"Bd\" (then the case colour) is missing after the strap colour")
+    case_col, words = _take_color(catalog, words[1:])
+    if not case_col:
+        return stop(f"case colour after Bd not recognised ('{words[0] if words else ''}')")
+    data["case_color"] = case_col.name
 
     # dial / crown / index identifiers, then gender and price in either order
     while words:
@@ -132,7 +159,7 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
                 problems.append(f"index '{words[1]}' not recognised")
                 words = words[2:]
                 continue
-            col, rest = _take(catalog.colors, words[1:])
+            col, rest = _take_color(catalog, words[1:])
             if col:
                 data["dial_color" if w == "dial" else "crown_color"] = col.name
                 words = rest

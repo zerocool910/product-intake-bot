@@ -477,3 +477,35 @@ def test_bad_pattern_caption_is_rejected_before_reading_the_photo(tmp_path):
     bot, st, _ = make_bot(tmp_path, items)
     run(bot.photo(upd(Msg(caption="AC 6141MD\n1 pcs SS Silver Silver G 1.900.000", photo=True)), None))
     assert "Caption not accepted" in last()[0] and "Bd" in last()[0]
+
+
+def test_kombi_is_the_two_tone_strap_and_shorthand_colours_are_read():
+    from intake_bot.structured import parse_structured
+    st = parse_structured(Catalog.load(), "AC 8690\n1pcs SS Sil Bd Sil dial Black 1.050.000 G\n"
+                                          "1pcs SS Kombi RG Bd Sil dial White 1.300.000 L\n"
+                                          "1pcs Kombi Rose Gold Bd Silver dial White 1.300.000 L")
+    assert not st.problems
+    a, b, c = (l.fields for l in st.lines)
+    assert (a.strap_type, a.strap_color, a.case_color, a.dial_color) == ("Stainless St.", "Silver", "Silver", "Black")
+    assert (b.strap_type, b.strap_color, b.case_color, b.dial_color, b.gender, b.supplied_price) == \
+        ("Rantai Kombi", "Rose Gold", "Silver", "White", "Ladies", 1300000)
+    assert (c.strap_type, c.strap_color) == ("Rantai Kombi", "Rose Gold")
+
+
+def test_one_typo_gives_one_message_not_a_cascade():
+    from intake_bot.structured import parse_structured
+    st = parse_structured(Catalog.load(), "AC 8690\n1pcs SS Slvr Bd Sil dial White 1.300.000 L")
+    assert len(st.problems) == 1 and "strap colour not recognised ('Slvr')" in st.problems[0]
+
+
+def test_the_ac8690_caption_goes_through_with_the_kombi_line(tmp_path):
+    cap = ("AC 8690\n1pcs SS Sil Bd Sil dial Black 1.050.000 G\n1pcs SS Sil Bd Sil dial White 1.050.000 G\n"
+           "1pcs SS Sil Bd Sil dial White 1.050.000 L\n1pcs SS Kombi RG Bd Sil dial White 1.300.000 L")
+    items = [_w("Silver", "Silver", "Black"), _w("Silver", "Silver", "White"), _w("Silver", "Silver", "White"),
+             _w("Rose Gold", "Silver", "White")]
+    items[3].strap_type = "Rantai Kombi"
+    bot, st, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=cap, photo=True)), None))
+    text, keys = last()
+    assert "Caption not accepted" not in text and "4 item(s)" in text
+    assert "Rp1,300,000" in text and "DT" in text and any("Confirm" in k for k in keys)
