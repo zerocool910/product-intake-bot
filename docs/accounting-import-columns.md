@@ -1,7 +1,7 @@
 # Accounting import columns (mirror)
 
 **Source of truth:** `globaltimecollection-accounting/docs/product-import-template.md`
-and `app/Services/ProductImportService.php` (checked at `3b64937`)
+and `app/Services/ProductImportService.php` (checked at `e7b8822`)
 (the `/products-import` Excel importer). This is a copy so this repo is
 self-contained. If the accounting side changes, update this file,
 `IMPORT_COLUMNS` in `intake_bot/item.py`, and `review()` in the same file.
@@ -18,7 +18,8 @@ and cost/selling price from these columns. They are not typed in directly.
 | `strap_color` | Watch only | Must match a Color name. |
 | `case_color` | Always | Must match a Color name. |
 | `gender` | Watch only | `G`/`L`/`A`/`G/L` or `Gents`/`Ladies`/`All`/`Gents/Ladies`. |
-| `dial_color` | No | Color name. Start of the Unique Descriptor. |
+| `bezel_color` | No | Since `e7b8822`. Color name. Highest-order Unique Descriptor field; stands on its own (no `dial_color` needed). |
+| `dial_color` | No | Color name. Start of the cumulative part of the Unique Descriptor (after the bezel). |
 | `index_type` | No | Index Type name. Only if `dial_color` is given. |
 | `crown_color` | No | Color name. Only if `index_type` is given. |
 | `ref_code` | Only for AC/Expedition/Christophe Arden | Owner-invented reference number (e.g. `AE1200`). |
@@ -56,6 +57,19 @@ The bot writes `barcode` as the **last** column of the month tab (after its
 own columns): the importer matches headers by name, and keeping it last
 lets old tabs extend their header in place. It also warns staff before
 saving when the barcode is already on another SKU (API `?barcode=`).
+
+## Bezel (since accounting `e7b8822`)
+
+Unique Descriptor order is now **bezel → dial → index → crown**. The bezel
+stands alone; dial → index → crown stay cumulative. Name form
+`bzBLK-diWHT…`; AC/EXP/CA SKU form `bz02di01…`. There is no `Product`
+column for it: like dial / index / crown it lives only in the generated
+`sku` / `name`, so two watches differing only by bezel get distinct SKUs
+and import as separate products.
+
+The bot writes `bezel_color` after `barcode` at the end of the month tab
+(its position doesn't matter to the importer, which matches headers by
+name; the end keeps old tabs extendable in place).
 
 ## Read by the importer since accounting `8855f72`
 

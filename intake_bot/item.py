@@ -22,8 +22,8 @@ IMPORT_COLUMNS = [
     "dial_color", "index_type", "crown_color", "ref_code", "manufacturer_sku",
     "supplied_price", "selling_price", "cost_price", "quantity", "category",
 ]
-# Columns after the import block. All are bot info EXCEPT `barcode`, which
-# the importer reads too (it matches headers by name, so its position at the
+# Columns after the import block. All are bot info EXCEPT `barcode` and `bezel_color`
+# (both read by the importer since 3b64937 / e7b8822) (it matches headers by name, so its position at the
 # end is fine; moving it would break the header of existing month tabs).
 # New columns go at the END so an existing sheet's header is a prefix of
 # this one and can be extended in place without shifting old rows.
@@ -60,7 +60,7 @@ LEGEND: dict[str, tuple[str, str, str, bool]] = {
     "photo_index_type": ("Claude", "", "Index style seen in the photo. Info only; used for the automatic descriptor.", False),
     "notes": ("Claude / bot", "", "Free notes, e.g. tag cipher seen, [replaces …], +N qty (…).", False),
     "barcode": ("Photo scan / caption (barcode …)", "", "Barcode on the tag or box (EAN/UPC or other), decoded from the photos or typed by staff. Blank if none. Imported (accounting 3b64937): saved on a new product, fills a blank on a restock, never overwrites; a clash is a warning.", True),
-    "bezel_color": ("Caption (Bz …)", "No", "Bezel colour: a Unique Descriptor of the HIGHEST order (bezel, dial, index, crown). NOT imported yet: accounting has no bezel field, so it is kept here and in the preview only (docs/open-issues.md).", False),
+    "bezel_color": ("Caption (Bz …)", "No", "Bezel colour: the Unique Descriptor of the HIGHEST order (bezel, dial, index, crown); adds bzXXX to the name and bzNN to the SKU. Stands on its own (no dial needed). Imported (accounting e7b8822).", True),
     "receipt_date": ("Bot", "", "Date the goods were received (local time). Same SKU on the same date: Replace or Add qty; a later date is a new receipt.", False),
 }
 
@@ -77,7 +77,7 @@ class ItemFields(BaseModel):
     dial_color: Optional[str] = None
     index_type: Optional[str] = None
     crown_color: Optional[str] = None
-    bezel_color: Optional[str] = None   # Unique Descriptor, highest order; bot-only until accounting reads it
+    bezel_color: Optional[str] = None   # Unique Descriptor, highest order (imported, accounting e7b8822)
     ref_code: Optional[str] = None
     manufacturer_sku: Optional[str] = None
     supplied_price: Optional[float] = None

@@ -54,23 +54,6 @@ this doesn't come up. The bot still accepts a clock for any brand (`JD` /
 accounting has no generated-SKU pattern for them (known since 2026-11-04),
 so they would need `manufacturer_sku` typed by hand until it does.
 
-## 6. Bezel (Bz) as a Unique Descriptor
-
-**Status:** open, accounting side (2026-12-16).
-
-The owner added the bezel colour as a Unique Descriptor of the HIGHEST order:
-bezel → dial → index → crown (caption: `Bz Blk`). The bot parses it, keeps it in
-`ItemFields.bezel_color`, previews it (name `bzBLK`, SKU `bz{colour number}`,
-same shape as `di…`) and writes it to the bot-only column `bezel_color`.
-Accounting has no bezel field, so `/products-import` ignores it: two watches
-that differ only by bezel would import as ONE product. The bot therefore flags
-such a clash and keeps Confirm off. Needed in accounting: a `bezel_color`
-import column, the `bz` part first in the generated name and SKU, and the
-naming convention doc updated. Then: move `bezel_color` into `IMPORT_COLUMNS`,
-update `docs/accounting-import-columns.md`, `review()` and the seeder check,
-and drop the clash warning's "accounting can't tell" wording. The `bz{Code}` /
-`bz{number}` format above is the bot's proposal; accounting decides the final one.
-
 ## Resolved
 
 - **Barcode in accounting** (resolved 2026-12-01, accounting `3b64937`).
@@ -79,3 +62,9 @@ and drop the clash warning's "accounting can't tell" wording. The `bz{Code}` /
   `GET /api/intake/products?barcode=`. Bot side: `barcode` is an import
   column in `docs/accounting-import-columns.md`, the bot warns when a
   barcode is already on another SKU, and `cek <barcode>` looks it up.
+- **Bezel (Bz) as a Unique Descriptor** (resolved 2026-12-17, accounting `e7b8822`).
+  Order bezel → dial → index → crown; name `bzBLK-diWHT`, SKU `bz02di01`;
+  optional `bezel_color` import column; watches differing only by bezel
+  import as separate products. Bot side: `bezel_color` is an imported
+  column (kept at the end of the tab), the "accounting can't tell these
+  apart" warning is gone.

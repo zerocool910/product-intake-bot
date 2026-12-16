@@ -525,7 +525,7 @@ def test_bezel_comes_first_in_the_descriptor_and_the_sku():
     assert plain.sku and r.sku.startswith(plain.sku)
 
 
-def test_bz_in_the_pattern_caption_and_the_accounting_clash_warning(tmp_path):
+def test_bz_in_the_pattern_caption_makes_watches_distinct(tmp_path):
     from intake_bot.structured import parse_structured
     cap = ("AC 6141B2B\n1pcs SS Sil Bd Sil Bz Blk dial white 2.300.000 L\n"
            "1pcs SS Sil Bd Sil Bz Blue dial white 2.300.000 L\n1pcs SS Sil Bd Sil Bz Blk dial Black 2.300.000 L")
@@ -536,4 +536,5 @@ def test_bz_in_the_pattern_caption_and_the_accounting_clash_warning(tmp_path):
     run(bot.photo(upd(Msg(caption=cap, photo=True)), None))
     text, keys = last()
     assert "bzBLK-diWHT" in text and "bzBLU-diWHT" in text
-    assert "accounting can't tell this from item 1 yet" in text and not any("Confirm" in k for k in keys)
+    assert "same code as item" not in text and "accounting can't tell" not in text
+    assert any("Confirm" in k for k in keys)

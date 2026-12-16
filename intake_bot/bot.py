@@ -1255,13 +1255,8 @@ class IntakeBot(SalesMixin):
             problems = [err for err in r.errors if not err.startswith("gender")
                         and not (mismatch and err.startswith(("ref_code", "supplied_price")))]
             if i.position in clashes:
-                if f.bezel_color:
-                    problems.append(f"accounting can't tell this from item {clashes[i.position]} yet: it has no "
-                                    f"bezel field, so both would import as one product (see open issues). "
-                                    f"Hold it, or give a dial / index that differs")
-                else:
-                    problems.append(f"same code as item {clashes[i.position]}: if it's the same watch, "
-                                    f"\"hapus {i.position}\" and \"{clashes[i.position]} qty 2\"; else give its dial")
+                problems.append(f"same code as item {clashes[i.position]}: if it's the same watch, "
+                                f"\"hapus {i.position}\" and \"{clashes[i.position]} qty 2\"; else give its dial")
             if i.position in size_warn:
                 problems.append(size_warn[i.position])
             if "gender" in f.uncertain and f.photo_size_mm and not mismatch:
