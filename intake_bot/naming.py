@@ -36,9 +36,14 @@ def _check_descriptor_order(dial: Code | None, index: Code | None, crown: Code |
         raise NamingError("crown_color needs index_type (Unique Descriptor is cumulative: dial → index → crown)")
 
 
-def descriptor_for_name(dial: Code | None, index: Code | None, crown: Code | None) -> str:
+def descriptor_for_name(dial: Code | None, index: Code | None, crown: Code | None,
+                        bezel: Code | None = None) -> str:
+    """Unique Descriptor, highest order first: bezel, dial, index, crown. The bezel comes
+    first and stands alone (owner, 2026-12); dial -> index -> crown stay cumulative."""
     _check_descriptor_order(dial, index, crown)
     parts = []
+    if bezel:
+        parts.append(f"bz{bezel.code}")
     if dial:
         parts.append(f"di{dial.code}")
     if index:
@@ -48,9 +53,10 @@ def descriptor_for_name(dial: Code | None, index: Code | None, crown: Code | Non
     return "-".join(parts)
 
 
-def descriptor_for_sku(dial: Code | None, index: Code | None, crown: Code | None) -> str:
+def descriptor_for_sku(dial: Code | None, index: Code | None, crown: Code | None,
+                       bezel: Code | None = None) -> str:
     _check_descriptor_order(dial, index, crown)
-    out = ""
+    out = f"bz{bezel.number}" if bezel else ""
     if dial:
         out += f"di{dial.number}"
     if index:
@@ -68,9 +74,9 @@ def name_sku(brand: Brand, manufacturer_sku: str | None, ref_code: str | None) -
 
 def watch_name(catalog: Catalog, brand: Brand, sku: str, strap_type: Code, strap_color: Code,
                case_color: Code, gender: Code, hjb: float, dial: Code | None = None,
-               index: Code | None = None, crown: Code | None = None) -> str:
+               index: Code | None = None, crown: Code | None = None, bezel: Code | None = None) -> str:
     """{Brand} {SKU} {Strap Type} {Strap Color} Bd {Case} {Descriptor}. {Gender} - {Cipher}"""
-    descriptor = descriptor_for_name(dial, index, crown)
+    descriptor = descriptor_for_name(dial, index, crown, bezel)
     middle = f"{brand.printed} {sku} {strap_type.code} {strap_color.code} Bd {case_color.code}"
     if descriptor:
         middle += f" {descriptor}"
@@ -84,7 +90,7 @@ def clock_name(catalog: Catalog, brand: Brand, sku: str, case_color: Code, hjb: 
 
 def generated_sku(brand: Brand, ref_code: str, strap_type: Code, strap_color: Code, case_color: Code,
                   gender: Code, dial: Code | None = None, index: Code | None = None,
-                  crown: Code | None = None) -> str:
+                  crown: Code | None = None, bezel: Code | None = None) -> str:
     """{BrandCode}{RefCode}{StrapType}{StrapColor#}C{CaseColor#}{Gender}{descriptor}"""
     return (f"{brand.printed}{ref_code}{strap_type.code}{strap_color.number}C{case_color.number}"
-            f"{gender.code}{descriptor_for_sku(dial, index, crown)}")
+            f"{gender.code}{descriptor_for_sku(dial, index, crown, bezel)}")

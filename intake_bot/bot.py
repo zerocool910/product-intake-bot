@@ -806,6 +806,7 @@ class IntakeBot(SalesMixin):
             "photo_index_type": intake.fields.photo_index_type or "",
             "receipt_date": receipt_date,
             "barcode": intake.fields.barcode or "",
+            "bezel_color": intake.fields.bezel_color or "",
         })
         return row
 
@@ -1225,6 +1226,7 @@ class IntakeBot(SalesMixin):
             parts = [x for x in (self.catalog.strap_types.get(f.strap_type) and self.catalog.strap_types.get(f.strap_type).code,
                                  f.strap_color, "Bd", f.case_color) if x]
             seen = f" · dial {e(f.photo_dial_color)}" if f.photo_dial_color else ""
+            seen += f" · bezel {e(f.bezel_color)}" if f.bezel_color else ""
             seen += f" · ≈{f.photo_size_mm} mm" if f.photo_size_mm else ""
             unsure = " ❓" if f.uncertain else ""
             qty = f" ×{f.quantity}" if f.quantity is not None and f.quantity != 1 else ""
@@ -1253,8 +1255,13 @@ class IntakeBot(SalesMixin):
             problems = [err for err in r.errors if not err.startswith("gender")
                         and not (mismatch and err.startswith(("ref_code", "supplied_price")))]
             if i.position in clashes:
-                problems.append(f"same code as item {clashes[i.position]}: if it's the same watch, "
-                                f"\"hapus {i.position}\" and \"{clashes[i.position]} qty 2\"; else give its dial")
+                if f.bezel_color:
+                    problems.append(f"accounting can't tell this from item {clashes[i.position]} yet: it has no "
+                                    f"bezel field, so both would import as one product (see open issues). "
+                                    f"Hold it, or give a dial / index that differs")
+                else:
+                    problems.append(f"same code as item {clashes[i.position]}: if it's the same watch, "
+                                    f"\"hapus {i.position}\" and \"{clashes[i.position]} qty 2\"; else give its dial")
             if i.position in size_warn:
                 problems.append(size_warn[i.position])
             if "gender" in f.uncertain and f.photo_size_mm and not mismatch:

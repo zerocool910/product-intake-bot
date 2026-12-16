@@ -28,7 +28,7 @@ IMPORT_COLUMNS = [
 # New columns go at the END so an existing sheet's header is a prefix of
 # this one and can be extended in place without shifting old rows.
 AUDIT_COLUMNS = ["intake_id", "logged_by", "logged_at", "photos", "preview_name", "preview_sku", "notes",
-                 "photo_dial_color", "photo_index_type", "receipt_date", "barcode"]
+                 "photo_dial_color", "photo_index_type", "receipt_date", "barcode", "bezel_color"]
 DEFAULT_QUANTITY = 1  # staff photograph an item in hand (owner decision 2026-11-19)
 
 # One line per column: (filled by, required, meaning, used by the importer?).
@@ -60,6 +60,7 @@ LEGEND: dict[str, tuple[str, str, str, bool]] = {
     "photo_index_type": ("Claude", "", "Index style seen in the photo. Info only; used for the automatic descriptor.", False),
     "notes": ("Claude / bot", "", "Free notes, e.g. tag cipher seen, [replaces …], +N qty (…).", False),
     "barcode": ("Photo scan / caption (barcode …)", "", "Barcode on the tag or box (EAN/UPC or other), decoded from the photos or typed by staff. Blank if none. Imported (accounting 3b64937): saved on a new product, fills a blank on a restock, never overwrites; a clash is a warning.", True),
+    "bezel_color": ("Caption (Bz …)", "No", "Bezel colour: a Unique Descriptor of the HIGHEST order (bezel, dial, index, crown). NOT imported yet: accounting has no bezel field, so it is kept here and in the preview only (docs/open-issues.md).", False),
     "receipt_date": ("Bot", "", "Date the goods were received (local time). Same SKU on the same date: Replace or Add qty; a later date is a new receipt.", False),
 }
 
@@ -76,6 +77,7 @@ class ItemFields(BaseModel):
     dial_color: Optional[str] = None
     index_type: Optional[str] = None
     crown_color: Optional[str] = None
+    bezel_color: Optional[str] = None   # Unique Descriptor, highest order; bot-only until accounting reads it
     ref_code: Optional[str] = None
     manufacturer_sku: Optional[str] = None
     supplied_price: Optional[float] = None
@@ -161,6 +163,7 @@ def review(catalog: Catalog, f: ItemFields) -> Review:
     dial = lookup(catalog.colors, f.dial_color, "dial_color", False)
     index = lookup(catalog.index_types, f.index_type, "index_type", False)
     crown = lookup(catalog.colors, f.crown_color, "crown_color", False)
+    bezel = lookup(catalog.colors, f.bezel_color, "bezel_color", False)
 
     if brand:
         if brand.uses_generated_sku and is_watch:
@@ -188,7 +191,7 @@ def review(catalog: Catalog, f: ItemFields) -> Review:
     try:
         if brand and brand.uses_generated_sku and is_watch:
             if f.ref_code and all([strap_type, strap_color, case_color, gender]):
-                r.sku = generated_sku(brand, f.ref_code, strap_type, strap_color, case_color, gender, dial, index, crown)
+                r.sku = generated_sku(brand, f.ref_code, strap_type, strap_color, case_color, gender, dial, index, crown, bezel)
         elif brand and f.manufacturer_sku:
             r.sku = f.manufacturer_sku
         if brand and r.hjb and kind == "clock" and case_color and r.sku:
@@ -196,7 +199,7 @@ def review(catalog: Catalog, f: ItemFields) -> Review:
         elif (brand and r.hjb and is_watch and all([strap_type, strap_color, case_color, gender])
               and (sku := name_sku(brand, f.manufacturer_sku, f.ref_code))):
             r.name = watch_name(catalog, brand, sku, strap_type, strap_color, case_color, gender, r.hjb,
-                                dial, index, crown)
+                                dial, index, crown, bezel)
     except NamingError as e:
         r.errors.append(str(e))
 
@@ -311,6 +314,7 @@ def sample_rows(catalog: Catalog) -> list[tuple[str, dict[str, object]]]:
         r = review(catalog, f)
         row = to_import_row(catalog, f)
         row.update({"preview_name": r.name or "", "preview_sku": r.sku or "", "receipt_date": "2026-11-19",
-                    "photo_dial_color": f.photo_dial_color or "", "photo_index_type": f.photo_index_type or "", "barcode": f.barcode or ""})
+                    "photo_dial_color": f.photo_dial_color or "", "photo_index_type": f.photo_index_type or "", "barcode": f.barcode or "",
+                    "bezel_color": f.bezel_color or ""})
         out.append((label, row))
     return out

@@ -184,7 +184,7 @@ class Sheet:
         look-alike was received in an earlier month must still get its
         descriptor, or its stock lands on the other model."""
         keys = ("type", "brand", "ref_code", "manufacturer_sku", "strap_type", "strap_color", "case_color",
-                "dial_color", "index_type", "crown_color")
+                "dial_color", "index_type", "crown_color", "bezel_color")
         return [r for r in self._history()
                 if all(str(r.get(k, "")).lower() == str(row.get(k, "")).lower() for k in keys)]
 

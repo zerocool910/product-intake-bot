@@ -127,7 +127,8 @@ def descriptors_within_group(catalog: Catalog, items: list[ItemFields]) -> tuple
     clashes: dict[int, int] = {}
     seen: dict[str, int] = {}
     for i, f in enumerate(items):
-        sku = review(catalog, f).sku
+        # Accounting doesn't read the bezel yet, so clashes are judged without it.
+        sku = review(catalog, f.model_copy(update={"bezel_color": None})).sku
         if sku and sku.upper() in seen:
             clashes[i] = seen[sku.upper()]
         elif sku:

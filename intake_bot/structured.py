@@ -2,7 +2,7 @@
 
     [brand] [model]                                          (header line)
     [qty] pcs [strap type] [strap colour] Bd [case colour]
-        [dial / crown / index] [gender] [price]              (one line per variant)
+        [Bz bezel / dial / index / crown] [gender] [price]              (one line per variant)
 
     AC 6141MD
     1 pcs SS Silver Bd Silver dial White G 1.900.000
@@ -33,8 +33,8 @@ FORMAT_HELP = ("Caption pattern for AC / EXP / CA:\n"
                "<code>AC 6141MD</code>\n"
                "<code>1 pcs SS Silver Bd Silver dial White G 1.900.000</code>\n"
                "<code>1 pcs SS Black Bd Rose Gold G 2.100.000</code>\n"
-               "(qty pcs, strap type, strap colour, Bd, case colour, then dial / crown / index if it tells "
-               "watches apart, gender, price; one line per variant)")
+               "(qty pcs, strap type, strap colour, Bd, case colour, then Bz bezel / dial / index / crown if "
+               "it tells watches apart, gender, price; one line per variant)")
 
 
 @dataclass
@@ -149,6 +149,15 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
     # dial / crown / index identifiers, then gender and price in either order
     while words:
         w = _norm(words[0])
+        if w in ("bz", "bezel") and len(words) > 1:
+            col, rest = _take_color(catalog, words[1:])
+            if col:
+                data["bezel_color"] = col.name
+                words = rest
+                continue
+            problems.append(f"bezel colour '{words[1]}' not recognised")
+            words = words[2:]
+            continue
         if w in ("dial", "crown", "index") and len(words) > 1:
             if w == "index":
                 item, rest = _take(catalog.index_types, words[1:])
@@ -221,6 +230,7 @@ def _agreement(line: Line, seen: ItemFields) -> int:
     f = line.fields
     return (2 * same(f.strap_color, seen.strap_color) + 2 * same(f.case_color, seen.case_color)
             + same(f.dial_color, seen.photo_dial_color) + same(f.strap_type, seen.strap_type))
+
 
 
 def match_to_photo(lines: list[Line], seen: list[ItemFields]) -> list[ItemFields | None]:

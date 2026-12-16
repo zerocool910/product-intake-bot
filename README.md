@@ -72,7 +72,7 @@ Seiko JD 250k sku QXA756W        (JD or "clock" = a clock)
   colour, dial / crown / index if it tells watches apart, gender, price. A line the bot can't read
   fully is rejected with the reason before the photo is read. The caption's values always win; the
   photo is only checked against them (colour differences are shown as warnings; the pieces in the
-  caption must equal the watches seen, else Confirm waits for you). A bare `new product` line is
+  caption must equal the watches seen, else Confirm waits for you). `Bz` (bezel) is not imported by accounting yet: the bot previews it and flags watches that differ only by bezel (docs/open-issues.md #6). A bare `new product` line is
   accepted and ignored: the product master decides new or restock.
 - **Caption check**: colour lines match the strap/bracelet colour first, then the case; two colours in one
   line (`Black Rose Gold`) mean one watch with both. The summary shows each watch's caption line and a

@@ -71,7 +71,7 @@ def test_single_item_barcode_shown_and_written_at_end(tmp_path, monkeypatch):
     assert sheet.current().get_all_records() == []                 # staged only
     run(bot.text(upd(Msg("⏹ End intake")), None))
     rows = sheet.current().get_all_records()
-    assert HEADER[-1] == "barcode" and rows[0]["barcode"] == EAN2
+    assert HEADER[-2:] == ["barcode", "bezel_color"] and rows[0]["barcode"] == EAN2
 
 
 def test_no_barcode_stays_blank(tmp_path, monkeypatch):
@@ -118,7 +118,7 @@ def test_correction_schema_keeps_the_barcode():
 
 def test_barcode_is_an_import_column_and_kept_last():
     from intake_bot.item import LEGEND
-    assert HEADER[-1] == "barcode" and LEGEND["barcode"][3] is True
+    assert HEADER[-2:] == ["barcode", "bezel_color"] and LEGEND["barcode"][3] is True
 
 
 def test_master_reads_barcode_and_cost(monkeypatch):

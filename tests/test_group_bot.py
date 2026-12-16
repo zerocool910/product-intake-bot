@@ -509,3 +509,31 @@ def test_the_ac8690_caption_goes_through_with_the_kombi_line(tmp_path):
     text, keys = last()
     assert "Caption not accepted" not in text and "4 item(s)" in text
     assert "Rp1,300,000" in text and "DT" in text and any("Confirm" in k for k in keys)
+
+
+# --- Bezel (Bz): a Unique Descriptor of the highest order ---
+
+def test_bezel_comes_first_in_the_descriptor_and_the_sku():
+    from intake_bot.item import review
+    cat = Catalog.load()
+    f = ItemFields(type="watch", brand="Alexandre Christie", ref_code="6141B2B", strap_type="Stainless St.",
+                   strap_color="Silver", case_color="Silver", gender="Ladies", supplied_price=2_300_000,
+                   bezel_color="Black", dial_color="White")
+    r = review(cat, f)
+    assert " bzBLK-diWHT. L" in r.name and "bz02di" in r.sku and r.sku.index("bz02") < r.sku.index("di")
+    plain = review(cat, f.model_copy(update={"bezel_color": None, "dial_color": None}))
+    assert plain.sku and r.sku.startswith(plain.sku)
+
+
+def test_bz_in_the_pattern_caption_and_the_accounting_clash_warning(tmp_path):
+    from intake_bot.structured import parse_structured
+    cap = ("AC 6141B2B\n1pcs SS Sil Bd Sil Bz Blk dial white 2.300.000 L\n"
+           "1pcs SS Sil Bd Sil Bz Blue dial white 2.300.000 L\n1pcs SS Sil Bd Sil Bz Blk dial Black 2.300.000 L")
+    st = parse_structured(Catalog.load(), cap)
+    assert not st.problems and [l.fields.bezel_color for l in st.lines] == ["Black", "Blue", "Black"]
+    items = [_w("Silver", "Silver", "White"), _w("Silver", "Silver", "White"), _w("Silver", "Silver", "Black")]
+    bot, store, _ = make_bot(tmp_path, items)
+    run(bot.photo(upd(Msg(caption=cap, photo=True)), None))
+    text, keys = last()
+    assert "bzBLK-diWHT" in text and "bzBLU-diWHT" in text
+    assert "accounting can't tell this from item 1 yet" in text and not any("Confirm" in k for k in keys)
