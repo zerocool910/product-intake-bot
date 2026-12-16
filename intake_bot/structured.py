@@ -139,6 +139,12 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
     if not strap_col:
         return stop(f"strap colour not recognised ('{words[0] if words else ''}')")
     data["strap_color"] = strap_col.name
+    if words and _norm(words[0]) in ("ceramic", "mica"):
+        code, kind = ("SC", "Stainless St. Ceramic") if _norm(words[0]) == "ceramic" else ("SM", "Stainless St. Mica")
+        shown = words[1] if len(words) > 1 and _take_color(catalog, words[1:])[0] else "<colour>"
+        return stop(f"'{words[0]}' after the strap colour: steel + {words[0].lower()} is its own strap type "
+                    f"({kind}, code {code}). Write it as the strap type, e.g. \"1pcs {code} {shown.title()} Bd … "
+                    f"dial … G 0.000.000\" (strap colour = the {words[0].lower()} colour)")
     if not (words and _norm(words[0]) in ("bd", "bd.", "case")):
         return stop("\"Bd\" (then the case colour) is missing after the strap colour")
     case_col, words = _take_color(catalog, words[1:])

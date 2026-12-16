@@ -538,3 +538,14 @@ def test_bz_in_the_pattern_caption_makes_watches_distinct(tmp_path):
     assert "bzBLK-diWHT" in text and "bzBLU-diWHT" in text
     assert "same code as item" not in text and "accounting can't tell" not in text
     assert any("Confirm" in k for k in keys)
+
+
+def test_sc_is_stainless_steel_ceramic_and_the_old_wording_gets_a_pointer():
+    from intake_bot.structured import parse_structured
+    cat = Catalog.load()
+    ok = parse_structured(cat, "AC 2294\n1pcs SC Pink Bd RG dial pink 2.500.000 L\n1pcs SC Black Bd RG dial black 2.500.000 L")
+    assert not ok.problems
+    f = ok.lines[0].fields
+    assert (f.strap_type, f.strap_color, f.case_color, f.dial_color) == ("Stainless St. Ceramic", "Pink", "Rose Gold", "Pink")
+    bad = parse_structured(cat, "AC 2294\n1pcs SS RG ceramic pink bd rg dial pink 2.500.000 L")
+    assert len(bad.problems) == 1 and "SC" in bad.problems[0] and "1pcs SC Pink Bd" in bad.problems[0]
