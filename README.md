@@ -72,7 +72,7 @@ Seiko JD 250k sku QXA756W        (JD or "clock" = a clock)
   colour, dial / crown / index if it tells watches apart, gender, price. A line the bot can't read
   fully is rejected with the reason before the photo is read. The caption's values always win; the
   photo is only checked against them (colour differences are shown as warnings; the pieces in the
-  caption must equal the watches seen, else Confirm waits for you). `Bz` (bezel) is the highest-order identifier (accounting `e7b8822`): it goes first in the name (`bzBLK-…`) and SKU (`bz02…`). A bare `new product` line is
+  caption must equal the watches seen, else Confirm waits for you). `Bz` (bezel) is the highest-order identifier (accounting `e7b8822`): it goes first in the name (`bzBLK-…`) and SKU (`bz02…`). For `SC` (steel + ceramic) and `SM` (steel + mica) the strap colour is the ceramic / mica colour (owner, 2026-12), e.g. `1pcs SC Pink Bd RG dial Pink …`. A bare `new product` line is
   accepted and ignored: the product master decides new or restock.
 - **Caption check**: colour lines match the strap/bracelet colour first, then the case; two colours in one
   line (`Black Rose Gold`) mean one watch with both. The summary shows each watch's caption line and a
