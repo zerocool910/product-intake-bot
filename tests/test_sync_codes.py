@@ -118,3 +118,13 @@ def test_api_mode_needs_settings_and_never_prints_the_token(tmp_path, monkeypatc
     assert sync.main(["--api", "--codes", str(codes_copy(tmp_path))]) == 2
     err = capsys.readouterr().err
     assert "couldn't read" in err and "s3cret-token" not in err
+
+
+def test_unreadable_env_file_is_a_clear_message_not_a_traceback(tmp_path, monkeypatch, capsys):
+    def deny(*a, **k):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr("dotenv.load_dotenv", deny)
+    monkeypatch.setenv("ACCOUNTING_API_URL", "")
+    assert sync.main(["--api", "--codes", str(codes_copy(tmp_path))]) == 2
+    err = capsys.readouterr().err
+    assert "can't read" in err and "Permission denied" in err and "--file" in err

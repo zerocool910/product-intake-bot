@@ -37,7 +37,11 @@ def fetch_api() -> dict:
     import httpx
     from dotenv import load_dotenv
 
-    load_dotenv(ROOT / ".env")
+    try:
+        load_dotenv(ROOT / ".env")
+    except OSError as e:   # .env is private to the service user on the VPS
+        raise SyncError(f"can't read {ROOT / '.env'} ({e.strerror}); run it as the user that owns .env "
+                        f"(e.g. sudo -u <service user> …) or use --file instead") from None
     url, token = os.environ.get("ACCOUNTING_API_URL", "").strip(), os.environ.get("ACCOUNTING_API_TOKEN", "").strip()
     if not url or not token:
         raise SyncError("ACCOUNTING_API_URL / ACCOUNTING_API_TOKEN are not set (.env)")
