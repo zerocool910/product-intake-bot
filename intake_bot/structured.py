@@ -192,16 +192,18 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
             continue
         if w in ("dial", "crown", "index") and len(words) > 1:
             if w == "index":
+                # type, colour, or both ("index Baton", "index RG", "index Baton RG"; accounting b7e4b25)
                 item, rest = _take(catalog.index_types, words[1:])
+                col, rest2 = _take_color(catalog, rest if item else words[1:])
                 if item:
                     data["index_type"] = item.name
-                    words = rest
+                if col:
+                    data["index_color"] = col.name
+                if item or col:
+                    words = rest2 if col else rest
                     continue
-                if _take_color(catalog, words[1:])[0]:
-                    problems.append(f"index takes a type ({', '.join(catalog.index_types.names())}), not a colour "
-                                    f"('{words[1]}'); a colour goes with dial or crown, e.g. \"crown {words[1]}\"")
-                else:
-                    problems.append(f"index '{words[1]}' not recognised; use {', '.join(catalog.index_types.names())}")
+                problems.append(f"index '{words[1]}' not recognised; give a type "
+                                f"({', '.join(catalog.index_types.names())}) and/or a colour{_suggest(catalog, words[1])}")
                 words = words[2:]
                 continue
             col, rest = _take_color(catalog, words[1:])
@@ -233,10 +235,11 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
         words = words[1:]
     # The Unique Descriptor is cumulative (accounting ProductNamingService): bezel stands alone,
     # dial -> index type -> crown each need the one before.
-    if data.get("index_type") and not data.get("dial_color"):
+    has_index = data.get("index_type") or data.get("index_color")
+    if has_index and not data.get("dial_color"):
         problems.append("index needs a dial colour first (descriptor order: dial, then index, then crown)")
-    if data.get("crown_color") and not data.get("index_type"):
-        problems.append("crown needs dial colour and index type first (order: dial, index, crown), "
+    if data.get("crown_color") and not has_index:
+        problems.append("crown needs dial colour and an index (type and/or colour) first (order: dial, index, crown), "
                         "e.g. \"dial White index Baton crown Rose Gold\"")
     if "gender" not in data:
         problems.append("gender (G / L) is missing")

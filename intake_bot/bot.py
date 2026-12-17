@@ -877,6 +877,7 @@ class IntakeBot(SalesMixin):
             "receipt_date": receipt_date,
             "barcode": intake.fields.barcode or "",
             "bezel_color": intake.fields.bezel_color or "",
+            "index_color": intake.fields.index_color or "",
         })
         return row
 
@@ -1299,6 +1300,7 @@ class IntakeBot(SalesMixin):
                                  f.strap_color, "Bd", f.case_color) if x]
             seen = f" · dial {e(f.photo_dial_color)}" if f.photo_dial_color else ""
             seen += f" · bezel {e(f.bezel_color)}" if f.bezel_color else ""
+            seen += f" · index {e(f.index_type or '')} {e(f.index_color or '')}".rstrip() if f.index_color else ""
             seen += f" · ≈{f.photo_size_mm} mm" if f.photo_size_mm else ""
             unsure = " ❓" if f.uncertain else ""
             qty = f" ×{f.quantity}" if f.quantity is not None and f.quantity != 1 else ""
@@ -1580,7 +1582,8 @@ class IntakeBot(SalesMixin):
         lines += [line("Case color", f.case_color, "case_color")]
         if (f.type or "watch") == "watch":
             lines.append(line("Gender", f.gender))
-        for label, key in (("Dial", "dial_color"), ("Index", "index_type"), ("Crown", "crown_color")):
+        for label, key in (("Bezel", "bezel_color"), ("Dial", "dial_color"), ("Index", "index_type"),
+                            ("Index colour", "index_color"), ("Crown", "crown_color")):
             if getattr(f, key):
                 lines.append(line(label, getattr(f, key), key))
         lines += [line("Ref code", f.ref_code), line("Mfr SKU", f.manufacturer_sku, "manufacturer_sku")]

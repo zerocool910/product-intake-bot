@@ -690,16 +690,68 @@ def test_every_unique_descriptor_is_read_and_named_in_order():
 def test_crown_needs_dial_and_index_like_accounting():
     cat = Catalog.load()
     s = _line(cat, "1 pcs RB Black Bd Black crown RG 1.450.000 L")
-    assert any("crown needs dial colour and index type first" in p for p in s.problems)
+    assert any("crown needs dial colour and an index" in p for p in s.problems)
     s = _line(cat, "1 pcs RB Black Bd Black dial White crown RG 1.450.000 L")
     assert any("crown needs" in p for p in s.problems)
     s = _line(cat, "1 pcs RB Black Bd Black index Baton 1.450.000 L")
     assert any("index needs a dial colour first" in p for p in s.problems)
 
 
-def test_index_with_a_colour_is_explained_and_a_bad_price_is_hinted():
+def test_a_bad_price_is_hinted_and_index_needs_a_dial():
     cat = Catalog.load()
     s = _line(cat, "1pcs RB Black Bd Black Bz Blk index RG 1.4500.000 L")
     msg = " ".join(s.problems)
-    assert "index takes a type" in msg and 'crown RG' in msg
     assert "looks like 1.450.000" in msg
+    assert "index needs a dial colour first" in msg      # accounting: index segment follows a dial
+
+
+def test_index_segment_can_be_a_type_a_colour_or_both_like_accounting_b7e4b25():
+    from intake_bot.item import review, to_import_row
+    cat = Catalog.load()
+    base = "1 pcs RB Black Bd Black dial White "
+    cases = [
+        ("index Baton", "diWHT-idxBTN", "di01idxBTN"),                 # unchanged
+        ("index RG", "diWHT-idxRSG", "di01idx20"),
+        ("index Baton RG", "diWHT-idxBTN-RSG", "di01idxBTN20"),
+        ("index Baton Rose Gold crown Silver", "diWHT-idxBTN-RSG-crSIL", "di01idxBTN20cr18"),
+        ("index RG crown Silver", "diWHT-idxRSG-crSIL", "di01idx20cr18"),
+        ("Baton", "diWHT-idxBTN", "di01idxBTN"),                       # bare type still works
+    ]
+    for tail, in_name, in_sku in cases:
+        s = _line(cat, base + tail + " 1.450.000 L")
+        assert s and not s.problems, (tail, s and s.problems)
+        f = s.lines[0].fields
+        r = review(cat, f)
+        assert r.ok and in_name in r.name and r.sku.endswith(in_sku), (tail, r.name, r.sku)
+    f = _line(cat, base + "index Baton RG 1.450.000 L").lines[0].fields
+    assert f.index_type == "Baton" and f.index_color == "Rose Gold"
+
+
+def test_index_colour_alone_needs_dial_and_crown_accepts_it():
+    cat = Catalog.load()
+    s = _line(cat, "1 pcs RB Black Bd Black index RG 1.450.000 L")
+    assert any("index needs a dial colour first" in p for p in s.problems)
+    s = _line(cat, "1 pcs RB Black Bd Black dial White crown RG 1.450.000 L")
+    assert any("crown needs" in p for p in s.problems)
+    s = _line(cat, "1 pcs RB Black Bd Black dial White index Xyz 1.450.000 L")
+    assert any("index 'Xyz' not recognised" in p for p in s.problems)
+
+
+def test_index_colour_is_written_as_an_import_column(tmp_path):
+    from intake_bot.item import LEGEND
+    from intake_bot.sheet import HEADER
+    assert HEADER[-1] == "index_color" and LEGEND["index_color"][3] is True
+    cap = ("AC 2744BFR\n1pcs RB Black Bd Black Bz Blk dial White index Baton RG 1.450.000 L\n"
+           "1pcs RB Black Bd Black Bz Blk dial White index Baton Silver 1.450.000 L")
+    bot, st, sheet = make_bot(tmp_path, [_w("Black", "Black", "White"), _w("Black", "Black", "White")])
+    run(bot.photo(upd(Msg(caption=cap, photo=True)), None))
+    text, keys = last()
+    assert "bzBLK-diWHT-idxBTN-RSG" in text and "bzBLK-diWHT-idxBTN-SIL" in text, text
+    assert "same code as item" not in text
+    assert any("Confirm" in k for k in keys)
+    from intake_bot.item import review
+    st_ = __import__("intake_bot.structured", fromlist=["x"]).parse_structured(Catalog.load(), cap)
+    f = st_.lines[0].fields
+    row = bot._build_row(NS(id="x", user_name="Ani", user_id=2, photos=[], fields=f), review(bot.catalog, f), "2026-12-17")
+    assert row["index_color"] == "Rose Gold" and row["index_type"] == "Baton" and row["bezel_color"] == "Black"
+    assert set(row) >= set(HEADER)

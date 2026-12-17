@@ -56,7 +56,7 @@ so they would need `manufacturer_sku` typed by hand until it does.
 
 ## 6. Lookup tables: one source of truth for colours / strap types / index types
 
-**Status:** open, request drafted for accounting 2026-12-17 (`docs/accounting-lookups-request.md`).
+**Status:** accounting side shipped 2026-12-17 (`43ea325`: `GET /api/intake/lookups` + `php artisan lookups:export` → `docs/lookup-tables.yaml`). Bot side still to do: `scripts/sync_codes.py` + point the seeder check at the endpoint.
 
 Accounting's tables (DB, admin-editable) are the truth; this repo mirrors
 them in `config/codes.yaml`, so a colour added in accounting's admin UI
@@ -65,15 +65,6 @@ exports them, the bot has `/addcolor`, `/addstrap` (stored in
 `DATA_DIR/extra_codes.yaml`, marked ➕). When accounting ships the export,
 add `scripts/sync_codes.py` here to rewrite `config/codes.yaml` from it and
 drop the ➕ copies.
-
-## 7. Index colour in the Unique Descriptor
-
-**Status:** open, request drafted 2026-12-17 (`docs/accounting-index-color-request.md`).
-
-Owner wants the index to carry a colour as well as a type (`index RG`,
-`index Baton RG`). Needs a new `index_color` import column and descriptor
-spelling in accounting first; the bot rejects `index <colour>` with an
-explanation until then.
 
 ## Resolved
 
@@ -89,3 +80,8 @@ explanation until then.
   import as separate products. Bot side: `bezel_color` is an imported
   column (kept at the end of the tab), the "accounting can't tell these
   apart" warning is gone.
+- **Index colour in the Unique Descriptor** (resolved 2026-12-17, accounting `b7e4b25`).
+  Optional `index_color` import column; the index segment holds a type, a
+  colour or both (`idxBTN`, `idxRSG`, `idxBTN-RSG`; SKU `idxBTN20`). Bot side:
+  `index_color` is an imported column (end of the tab, after `bezel_color`),
+  caption `index [type] [colour]`, naming/SKU/review mirror accounting.

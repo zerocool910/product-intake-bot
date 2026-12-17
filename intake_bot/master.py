@@ -134,7 +134,8 @@ def match(catalog: Catalog, f: ItemFields, products: list[Product], base: str) -
     if f.dial_color:
         dial, index, crown = (catalog.colors.get(f.dial_color), catalog.index_types.get(f.index_type),
                               catalog.colors.get(f.crown_color))
-        sku = base + descriptor_for_sku(dial, index, crown)
+        sku = base + descriptor_for_sku(dial, index, crown, catalog.colors.get(f.bezel_color),
+                                        catalog.colors.get(f.index_color))
         hit = next((p for p, *_ in variants if p.sku.upper() == sku.upper()), None)
         if hit:
             return Match("restock", f, hit.sku, f"📦 Restock of existing <code>{hit.sku}</code>{stock(hit)}.")

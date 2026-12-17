@@ -1,7 +1,7 @@
 # Accounting import columns (mirror)
 
 **Source of truth:** `globaltimecollection-accounting/docs/product-import-template.md`
-and `app/Services/ProductImportService.php` (checked at `e7b8822`)
+and `app/Services/ProductImportService.php` (checked at `b7e4b25`)
 (the `/products-import` Excel importer). This is a copy so this repo is
 self-contained. If the accounting side changes, update this file,
 `IMPORT_COLUMNS` in `intake_bot/item.py`, and `review()` in the same file.
@@ -20,8 +20,9 @@ and cost/selling price from these columns. They are not typed in directly.
 | `gender` | Watch only | `G`/`L`/`A`/`G/L` or `Gents`/`Ladies`/`All`/`Gents/Ladies`. |
 | `bezel_color` | No | Since `e7b8822`. Color name. Highest-order Unique Descriptor field; stands on its own (no `dial_color` needed). |
 | `dial_color` | No | Color name. Start of the cumulative part of the Unique Descriptor (after the bezel). |
-| `index_type` | No | Index Type name. Only if `dial_color` is given. |
-| `crown_color` | No | Color name. Only if `index_type` is given. |
+| `index_type` | No | Index Type name. The index segment needs `dial_color` first; `index_type` and `index_color` are not required together, either alone is enough. |
+| `index_color` | No | Since `b7e4b25`. Color name (same lookup as the other colour columns). Lets the index segment carry a colour (e.g. Rose Gold markers), alone or with `index_type`. |
+| `crown_color` | No | Color name. Only if `index_type` and/or `index_color` is given. |
 | `ref_code` | Only for AC/Expedition/Christophe Arden | Owner-invented reference number (e.g. `AE1200`). |
 | `manufacturer_sku` | Every other brand | Used directly as `Kode Barang`, e.g. `SRPD53K1`. |
 | `supplied_price` | Unless the brand is SALE-only | HLB for a List-scheme brand, HBB for a Nett-scheme brand. |
@@ -70,6 +71,15 @@ and import as separate products.
 The bot writes `bezel_color` after `barcode` at the end of the month tab
 (its position doesn't matter to the importer, which matches headers by
 name; the end keeps old tabs extendable in place).
+
+## Index colour (since accounting `b7e4b25`)
+
+The index segment of the Unique Descriptor holds a type, a colour, or both.
+Name: `idxBTN`, `idxRSG`, `idxBTN-RSG`; AC/EXP/CA SKU: `idxBTN`, `idx20`,
+`idxBTN20` (type code letters, then the colour number). Type only is
+byte-identical to before. Watches differing only by index colour are separate
+products. Caption: `index Baton`, `index RG`, `index Baton RG`. The bot writes
+`index_color` after `bezel_color` at the end of the month tab.
 
 ## Read by the importer since accounting `8855f72`
 
