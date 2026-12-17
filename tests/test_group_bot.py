@@ -656,3 +656,50 @@ def test_a_row_later_added_to_config_wins_over_the_bot_copy(tmp_path):
     extras.apply(cat, tmp_path / extras.FILE_NAME)
     assert [c.code for c in cat.colors.items if c.name == "Bronze"] == ["BRZ"]
     assert cat.colors.get("BNZ") is None
+
+
+def _line(cat, text):
+    from intake_bot.structured import parse_structured
+    s = parse_structured(cat, "AC 2744BFR\n" + text)
+    return s
+
+
+def test_every_unique_descriptor_is_read_and_named_in_order():
+    from intake_bot.item import review
+    cat = Catalog.load()
+    cases = {
+        "bezel": ("1 pcs RB Black Bd Black Bz Blk 1.450.000 L", "bzBLK", "bz02"),
+        "dial": ("1 pcs RB Black Bd Black dial White 1.450.000 L", "diWHT", "di01"),
+        "dial+index": ("1 pcs RB Black Bd Black dial White index Baton 1.450.000 L", "diWHT-idxBTN", "di01idxBTN"),
+        "crown": ("1 pcs RB Black Bd Black dial White index Baton crown Rose Gold 1.450.000 L",
+                  "diWHT-idxBTN-crRSG", "di01idxBTNcr20"),
+        "crown shorthand": ("1 pcs RB Black Bd Black dial White index Baton crown RG 1.450.000 L",
+                            "diWHT-idxBTN-crRSG", "di01idxBTNcr20"),
+        "all four": ("1 pcs RB Black Bd Black Bz Blk dial White index Baton crown RG 1.450.000 L",
+                     "bzBLK-diWHT-idxBTN-crRSG", "bz02di01idxBTNcr20"),
+    }
+    for label, (text, in_name, in_sku) in cases.items():
+        s = _line(cat, text)
+        assert s and not s.problems, (label, s and s.problems)
+        r = review(cat, s.lines[0].fields)
+        assert r.ok, (label, r.problems if hasattr(r, "problems") else r)
+        assert in_name in r.name, (label, r.name)
+        assert in_sku in r.sku, (label, r.sku)
+
+
+def test_crown_needs_dial_and_index_like_accounting():
+    cat = Catalog.load()
+    s = _line(cat, "1 pcs RB Black Bd Black crown RG 1.450.000 L")
+    assert any("crown needs dial colour and index type first" in p for p in s.problems)
+    s = _line(cat, "1 pcs RB Black Bd Black dial White crown RG 1.450.000 L")
+    assert any("crown needs" in p for p in s.problems)
+    s = _line(cat, "1 pcs RB Black Bd Black index Baton 1.450.000 L")
+    assert any("index needs a dial colour first" in p for p in s.problems)
+
+
+def test_index_with_a_colour_is_explained_and_a_bad_price_is_hinted():
+    cat = Catalog.load()
+    s = _line(cat, "1pcs RB Black Bd Black Bz Blk index RG 1.4500.000 L")
+    msg = " ".join(s.problems)
+    assert "index takes a type" in msg and 'crown RG' in msg
+    assert "looks like 1.450.000" in msg

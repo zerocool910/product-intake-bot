@@ -197,7 +197,11 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
                     data["index_type"] = item.name
                     words = rest
                     continue
-                problems.append(f"index '{words[1]}' not recognised")
+                if _take_color(catalog, words[1:])[0]:
+                    problems.append(f"index takes a type ({', '.join(catalog.index_types.names())}), not a colour "
+                                    f"('{words[1]}'); a colour goes with dial or crown, e.g. \"crown {words[1]}\"")
+                else:
+                    problems.append(f"index '{words[1]}' not recognised; use {', '.join(catalog.index_types.names())}")
                 words = words[2:]
                 continue
             col, rest = _take_color(catalog, words[1:])
@@ -222,8 +226,18 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
             data["supplied_price"] = price
             words = words[1:]
             continue
-        problems.append(f"'{words[0]}' not understood")
+        if re.fullmatch(r"\d+([.,]\d+)+", words[0]):
+            problems.append(f"'{words[0]}' not understood (too many digits? a price looks like 1.450.000)")
+        else:
+            problems.append(f"'{words[0]}' not understood")
         words = words[1:]
+    # The Unique Descriptor is cumulative (accounting ProductNamingService): bezel stands alone,
+    # dial -> index type -> crown each need the one before.
+    if data.get("index_type") and not data.get("dial_color"):
+        problems.append("index needs a dial colour first (descriptor order: dial, then index, then crown)")
+    if data.get("crown_color") and not data.get("index_type"):
+        problems.append("crown needs dial colour and index type first (order: dial, index, crown), "
+                        "e.g. \"dial White index Baton crown Rose Gold\"")
     if "gender" not in data:
         problems.append("gender (G / L) is missing")
     if "supplied_price" not in data:
