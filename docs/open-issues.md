@@ -54,6 +54,18 @@ this doesn't come up. The bot still accepts a clock for any brand (`JD` /
 accounting has no generated-SKU pattern for them (known since 2026-11-04),
 so they would need `manufacturer_sku` typed by hand until it does.
 
+## 6. Lookup tables: one source of truth for colours / strap types / index types
+
+**Status:** open, request drafted for accounting 2026-12-17 (`docs/accounting-lookups-request.md`).
+
+Accounting's tables (DB, admin-editable) are the truth; this repo mirrors
+them in `config/codes.yaml`, so a colour added in accounting's admin UI
+drifts from the bot until someone edits the yaml by hand. Until accounting
+exports them, the bot has `/addcolor`, `/addstrap` (stored in
+`DATA_DIR/extra_codes.yaml`, marked ➕). When accounting ships the export,
+add `scripts/sync_codes.py` here to rewrite `config/codes.yaml` from it and
+drop the ➕ copies.
+
 ## Resolved
 
 - **Barcode in accounting** (resolved 2026-12-01, accounting `3b64937`).
