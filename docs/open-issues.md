@@ -66,6 +66,15 @@ exports them, the bot has `/addcolor`, `/addstrap` (stored in
 add `scripts/sync_codes.py` here to rewrite `config/codes.yaml` from it and
 drop the ➕ copies.
 
+## 7. Index colour in the Unique Descriptor
+
+**Status:** open, request drafted 2026-12-17 (`docs/accounting-index-color-request.md`).
+
+Owner wants the index to carry a colour as well as a type (`index RG`,
+`index Baton RG`). Needs a new `index_color` import column and descriptor
+spelling in accounting first; the bot rejects `index <colour>` with an
+explanation until then.
+
 ## Resolved
 
 - **Barcode in accounting** (resolved 2026-12-01, accounting `3b64937`).
