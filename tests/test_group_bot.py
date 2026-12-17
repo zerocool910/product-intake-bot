@@ -560,3 +560,34 @@ def test_a_failing_duplicate_check_is_shown_not_swallowed(tmp_path):
     sheet.similar = boom
     run(bot.photo(upd(Msg(caption=PATTERN, photo=True)), None))
     assert "Couldn't check the sheet for duplicate names" in last()[0]
+
+
+def test_every_strap_type_in_the_catalogue_is_accepted_by_code_and_name():
+    from intake_bot.structured import parse_structured
+    cat = Catalog.load()
+    for strap in cat.strap_types.items:
+        for token in (strap.code, strap.name):
+            s = parse_structured(cat, f"AC 1007\n1 pcs {token} Black Bd Silver L 1.000.000")
+            assert s is not None and not s.problems, (token, s and s.problems)
+            assert strap.name in repr(s.lines[0]), (token, s.lines[0])
+
+
+def test_shorthand_aliases_all_point_at_real_catalogue_names():
+    from intake_bot import structured
+    cat = Catalog.load()
+    for alias, name in structured._SHORTHAND["strap_types"].items():
+        assert cat.strap_types.get(name), (alias, name)
+    for alias, name in structured._SHORTHAND["colors"].items():
+        assert cat.colors.get(name), (alias, name)
+
+
+def test_strap_shorthand_spellings():
+    from intake_bot.structured import parse_structured
+    cat = Catalog.load()
+    for token, name in [("RB", "Rubber"), ("karet", "Rubber"), ("SC", "Stainless St. Ceramic"),
+                        ("SS ceramic", "Stainless St. Ceramic"), ("SM", "Stainless St. Mica"),
+                        ("SS", "Stainless St."), ("Kombi", "Rantai Kombi"), ("SS Kombi", "Rantai Kombi"),
+                        ("canvas", "Kanvas"), ("CF", "Carbon Fibre")]:
+        s = parse_structured(cat, f"AC 1007\n1 pcs {token} Black Bd Silver L 1.000.000")
+        assert s and not s.problems, (token, s and s.problems)
+        assert name in repr(s.lines[0]), (token, s.lines[0])

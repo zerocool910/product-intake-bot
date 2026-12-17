@@ -1,0 +1,25 @@
+# Shop shorthand for the caption pattern (structured.py). Pure input convenience:
+# every alias points at a name in config/codes.yaml (which mirrors accounting), so
+# nothing here changes names, codes or SKUs. A strap type or colour that is in
+# codes.yaml is always accepted by its own name or code even with no entry here;
+# add aliases only for extra spellings. Longest alias wins ("ss ceramic" before "ss").
+strap_types:
+  Leather: [leather, kulit]
+  Rubber: [rubber, karet, silicone, silikon]
+  Stainless St.: [stainless, stainless steel, stainless st]
+  Steel: [steel]
+  Rantai Kombi: [kombi, combi, dt, two tone, two-tone, twotone, ss kombi, ss combi, ss dt, ss two tone, stainless kombi]
+  Stainless St. Mica: [ss mica, stainless mica, stainless st mica]
+  Stainless St. Ceramic: [ss ceramic, stainless ceramic, stainless st ceramic]
+  Ceramic: [keramik]
+  Rantai Pasir: [pasir, mesh, milanese]
+  Kanvas: [canvas, nylon]
+  Carbon Fibre: [carbon, carbon fiber]
+  Titanium St.: [titanium, ti]
+  Sailcloth: []
+colors:
+  Rose Gold: [rg, rosegold, rsg]
+  Gold: [gd]
+  Silver: [slv, sil]
+  Black: [blk]
+  White: [wht]

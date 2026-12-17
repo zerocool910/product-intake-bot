@@ -56,35 +56,49 @@ class Structured:
         return sum(l.quantity for l in self.lines)
 
 
-# Shop shorthand. "Kombi" is the two-tone bracelet (strap type Rantai Kombi); a leading SS
-# ("SS Kombi RG") only says it is steel and is absorbed. The strap colour of a Kombi is its accent.
-_KOMBI = {"kombi", "combi", "dt", "twotone", "two-tone"}
-_COLOR_ALIAS = {"rg": "Rose Gold", "rosegold": "Rose Gold", "rsg": "Rose Gold", "gd": "Gold",
-                "slv": "Silver", "sil": "Silver", "blk": "Black", "wht": "White"}
+def _load_shorthand() -> dict:
+    """config/shorthand.yaml -> {"strap_types": {alias_words: name}, "colors": {...}}."""
+    import yaml
+    from .catalog import CONFIG_DIR
+    raw = yaml.safe_load((CONFIG_DIR / "shorthand.yaml").read_text(encoding="utf-8")) or {}
+    return {kind: {tuple(a.lower().split()): name for name, aliases in (raw.get(kind) or {}).items()
+                   for a in aliases} for kind in ("strap_types", "colors")}
+
+
+_SHORTHAND = _load_shorthand()
 
 
 def _norm(word: str) -> str:
     return word.lower().strip(",;")
 
 
+def _by_alias(lookup, kind: str, words: list[str]):
+    """Longest leading run of words that is a shorthand alias -> (item, rest), else (None, words)."""
+    table = _SHORTHAND[kind]
+    for n in range(min(len(words), 4), 0, -1):
+        name = table.get(tuple(_norm(w) for w in words[:n]))
+        if name and (item := lookup.get(name)):
+            return item, words[n:]
+    return None, words
+
+
 def _take_color(catalog: Catalog, words: list[str]):
     """A colour by name, code or shop shorthand (RG, Sil, Blk) -> (colour, rest)."""
-    if words and (name := _COLOR_ALIAS.get(_norm(words[0]))):
-        if (item := catalog.colors.get(name)):
-            return item, words[1:]
-    return _take(catalog.colors, words)
+    item, rest = _by_alias(catalog.colors, "colors", words)
+    return (item, rest) if item else _take(catalog.colors, words)
 
 
 def _take_strap(catalog: Catalog, words: list[str]):
-    """Strap type, with Kombi / Combi / DT / Two tone = Rantai Kombi (also after SS)."""
-    ws = list(words)
-    if len(ws) > 1 and _norm(ws[0]) in ("ss", "stainless") and (_norm(ws[1]) in _KOMBI or _norm(ws[1]) == "two"):
-        ws = ws[1:]
-    if ws and _norm(ws[0]) in _KOMBI:
-        return catalog.strap_types.get("Rantai Kombi"), ws[1:]
-    if len(ws) > 1 and _norm(ws[0]) == "two" and _norm(ws[1]) in ("tone", "tone,"):
-        return catalog.strap_types.get("Rantai Kombi"), ws[2:]
-    return _take(catalog.strap_types, words)
+    """Strap type by catalogue name/code (anything in codes.yaml) or shorthand alias; longest wins."""
+    a_item, a_rest = _by_alias(catalog.strap_types, "strap_types", words)
+    c_item, c_rest = _take(catalog.strap_types, words)
+    if a_item and (not c_item or len(a_rest) <= len(c_rest)):
+        return a_item, a_rest
+    return c_item, c_rest
+
+
+def _strap_help(catalog: Catalog) -> str:
+    return ", ".join(f"{s.code} ({s.name})" for s in catalog.strap_types.items)
 
 
 def _take(lookup, words: list[str]):
@@ -133,7 +147,7 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
 
     strap, words = _take_strap(catalog, words)
     if not strap:
-        return stop(f"strap type not recognised ('{words[0] if words else ''}'); use SS, LS, RB, Kombi …")
+        return stop(f"strap type not recognised ('{words[0] if words else ''}'); use one of: {_strap_help(catalog)}")
     data["strap_type"] = strap.name
     strap_col, words = _take_color(catalog, words)
     if not strap_col:
