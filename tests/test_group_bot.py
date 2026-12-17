@@ -591,3 +591,10 @@ def test_strap_shorthand_spellings():
         s = parse_structured(cat, f"AC 1007\n1 pcs {token} Black Bd Silver L 1.000.000")
         assert s and not s.problems, (token, s and s.problems)
         assert name in repr(s.lines[0]), (token, s.lines[0])
+
+
+def test_unknown_colour_gets_a_did_you_mean_but_is_not_applied():
+    from intake_bot.structured import parse_structured
+    s = parse_structured(Catalog.load(), "AC 2744BFR\n1 pcs RB Black Bd Black bz RH 1.450.000 L")
+    msg = " ".join(s.problems)
+    assert "'RH'" in msg and "did you mean RG (Rose Gold)" in msg

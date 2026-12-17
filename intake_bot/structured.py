@@ -97,6 +97,18 @@ def _take_strap(catalog: Catalog, words: list[str]):
     return c_item, c_rest
 
 
+def _suggest(catalog: Catalog, token: str) -> str:
+    """" — did you mean RG (Rose Gold)?" for a near-miss colour. Only a hint, never applied."""
+    import difflib
+    names = {c.name.lower(): c.name for c in catalog.colors.items}
+    names.update({c.code.lower(): c.name for c in catalog.colors.items})
+    names.update({" ".join(a): n for a, n in _SHORTHAND["colors"].items()})
+    hit = difflib.get_close_matches(_norm(token), list(names), n=1, cutoff=0.5)
+    if not hit:
+        return ""
+    return f"; did you mean {hit[0].upper() if len(hit[0]) <= 3 else names[hit[0]]} ({names[hit[0]]})?"
+
+
 def _strap_help(catalog: Catalog) -> str:
     return ", ".join(f"{s.code} ({s.name})" for s in catalog.strap_types.items)
 
@@ -151,7 +163,7 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
     data["strap_type"] = strap.name
     strap_col, words = _take_color(catalog, words)
     if not strap_col:
-        return stop(f"strap colour not recognised ('{words[0] if words else ''}')")
+        return stop(f"strap colour not recognised ('{words[0] if words else ''}'){_suggest(catalog, words[0] if words else '')}")
     data["strap_color"] = strap_col.name
     if words and _norm(words[0]) in ("ceramic", "mica"):
         code, kind = ("SC", "Stainless St. Ceramic") if _norm(words[0]) == "ceramic" else ("SM", "Stainless St. Mica")
@@ -163,7 +175,7 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
         return stop("\"Bd\" (then the case colour) is missing after the strap colour")
     case_col, words = _take_color(catalog, words[1:])
     if not case_col:
-        return stop(f"case colour after Bd not recognised ('{words[0] if words else ''}')")
+        return stop(f"case colour after Bd not recognised ('{words[0] if words else ''}'){_suggest(catalog, words[0] if words else '')}")
     data["case_color"] = case_col.name
 
     # dial / crown / index identifiers, then gender and price in either order
@@ -175,7 +187,7 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
                 data["bezel_color"] = col.name
                 words = rest
                 continue
-            problems.append(f"bezel colour '{words[1]}' not recognised")
+            problems.append(f"bezel colour '{words[1]}' not recognised{_suggest(catalog, words[1])}")
             words = words[2:]
             continue
         if w in ("dial", "crown", "index") and len(words) > 1:
@@ -193,7 +205,7 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
                 data["dial_color" if w == "dial" else "crown_color"] = col.name
                 words = rest
                 continue
-            problems.append(f"{w} colour '{words[1]}' not recognised")
+            problems.append(f"{w} colour '{words[1]}' not recognised{_suggest(catalog, words[1])}")
             words = words[2:]
             continue
         idx, rest = _take(catalog.index_types, words)
