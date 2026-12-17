@@ -767,3 +767,27 @@ def test_descriptor_keyword_short_forms_idx_di_cr():
     short = _line(cat, "1pcs RB Blk Bd blk di blk idx Baton grey cr rg 1.350.000 G").lines[0].fields
     assert (short.dial_color, short.index_type, short.index_color, short.crown_color) == ("Black", "Baton", "Grey", "Rose Gold")
     assert "diBLK-idxBTN-GRY-crRSG" in review(cat, short).name
+
+
+def test_free_text_caption_reads_bezel_dial_index_crown():
+    from intake_bot.caption import parse_caption
+    from intake_bot.item import review
+    cat = Catalog.load()
+    f = parse_caption(cat, "AC 9361LH RB blk bd blk bz blk dial white idx baton rg crown silver 1.200.000 L")
+    assert (f.bezel_color, f.dial_color, f.index_type, f.index_color, f.crown_color) == \
+        ("Black", "White", "Baton", "Rose Gold", "Silver")
+    assert (f.strap_type, f.case_color, f.supplied_price, f.gender) == ("Rubber", "Black", 1_200_000, "Ladies")
+    assert "bzBLK-diWHT-idxBTN-RSG-crSIL" in review(cat, f).name
+    # ordinary words are never read as descriptors
+    g = parse_caption(cat, "AC 9361LH RB blk bd blk 1.200.000 L crown")
+    assert g.crown_color is None and g.supplied_price == 1_200_000
+
+
+def test_crown_without_dial_and_index_is_blocked_not_silently_dropped():
+    from intake_bot.caption import parse_caption
+    from intake_bot.item import review
+    cat = Catalog.load()
+    f = parse_caption(cat, "AC 9361LH RB blk bd blk bz blk crown rg 1.200.000 L")
+    assert f.bezel_color == "Black" and f.crown_color == "Rose Gold"
+    r = review(cat, f)
+    assert not r.ok and any("crown_color needs" in e for e in r.errors)

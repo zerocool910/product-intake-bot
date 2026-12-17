@@ -87,6 +87,41 @@ def parse_attributes(catalog: Catalog, text: str) -> tuple[dict, str]:
     return out, text
 
 
+_DESCRIPTOR_KEY = {"bz": "bezel", "bezel": "bezel", "di": "dial", "dial": "dial", "idx": "index", "index": "index",
+                   "cr": "crown", "crown": "crown"}
+
+
+def parse_descriptors(catalog: Catalog, text: str) -> tuple[dict, str]:
+    """Unique Descriptor words typed in a free-text caption: "bz blk", "dial white", "idx baton rg",
+    "crown rg" (bezel / dial / index [type] [colour] / crown). Only after an explicit keyword, so ordinary
+    words are never read as a colour. Returns (fields, text with them removed)."""
+    from .structured import _take, _take_color   # same shorthand (RG, Blk …) as the pattern captions
+    words, out, kept, i = text.split(), {}, [], 0
+    while i < len(words):
+        key = _DESCRIPTOR_KEY.get(words[i].lower().strip(",;"))
+        if key and i + 1 < len(words):
+            rest = words[i + 1:]
+            if key == "index":
+                item, after = _take(catalog.index_types, rest)
+                col, after2 = _take_color(catalog, after if item else rest)
+                if item:
+                    out["index_type"] = item.name
+                if col:
+                    out["index_color"] = col.name
+                if item or col:
+                    i = len(words) - len(after2 if col else after)
+                    continue
+            else:
+                col, after = _take_color(catalog, rest)
+                if col:
+                    out[{"bezel": "bezel_color", "dial": "dial_color", "crown": "crown_color"}[key]] = col.name
+                    i = len(words) - len(after)
+                    continue
+        kept.append(words[i])
+        i += 1
+    return out, " ".join(kept)
+
+
 def parse_caption(catalog: Catalog, text: str | None) -> ItemFields:
     if not text:
         return ItemFields()
@@ -109,6 +144,8 @@ def parse_caption(catalog: Catalog, text: str | None) -> ItemFields:
 
     attrs, rest = parse_attributes(catalog, rest)
     out.update(attrs)
+    descriptors, rest = parse_descriptors(catalog, rest)
+    out.update(descriptors)
 
     # "Ac 5014": for AC/EXP/CA the model token right after the brand is the
     # ref code (staff rarely type "ref"). Taken out before the price is read.
