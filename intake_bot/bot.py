@@ -1185,6 +1185,8 @@ class IntakeBot(SalesMixin):
         hint = self._tag_hint(group.notes or "", r0.hjb) if group.notes else None
         if hint:
             lines.append(hint)
+        if any("Couldn't check the sheet" in n for n in notes.values()):
+            lines.append("⚠️ Couldn't check the sheet for duplicate names right now: check for look-alikes by hand.")
         for corr in re.findall(r"\[caption ([^\]]*)\]", group.notes or ""):
             lines.append(f"✏️ {e(corr)}")
         mismatch = re.search(r"\[captionmismatch ([^\]]*)\]", group.notes or "")
@@ -1473,7 +1475,7 @@ class IntakeBot(SalesMixin):
             clashes = await asyncio.to_thread(self.sheet.similar, to_import_row(self.catalog, intake.fields))
         except Exception:
             log.exception("Duplicate-name check failed")
-            return intake, None
+            return intake, "⚠️ Couldn't check the sheet for duplicate names right now (not skipped silently): check this one by hand."
         result = auto_descriptor(self.catalog, intake.fields, clashes)
         if not result:
             return intake, None

@@ -549,3 +549,14 @@ def test_sc_is_stainless_steel_ceramic_and_the_old_wording_gets_a_pointer():
     assert (f.strap_type, f.strap_color, f.case_color, f.dial_color) == ("Stainless St. Ceramic", "Pink", "Rose Gold", "Pink")
     bad = parse_structured(cat, "AC 2294\n1pcs SS RG ceramic pink bd rg dial pink 2.500.000 L")
     assert len(bad.problems) == 1 and "SC" in bad.problems[0] and "1pcs SC Pink Bd" in bad.problems[0]
+
+
+def test_a_failing_duplicate_check_is_shown_not_swallowed(tmp_path):
+    items = [_w("Silver", "Silver", "White"), _w("Black", "Black", "Black")]
+    bot, st, sheet = make_bot(tmp_path, items)
+
+    def boom(row):
+        raise RuntimeError("sheet unreachable")
+    sheet.similar = boom
+    run(bot.photo(upd(Msg(caption=PATTERN, photo=True)), None))
+    assert "Couldn't check the sheet for duplicate names" in last()[0]
