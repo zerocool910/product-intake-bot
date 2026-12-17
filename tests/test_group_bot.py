@@ -755,3 +755,15 @@ def test_index_colour_is_written_as_an_import_column(tmp_path):
     row = bot._build_row(NS(id="x", user_name="Ani", user_id=2, photos=[], fields=f), review(bot.catalog, f), "2026-12-17")
     assert row["index_color"] == "Rose Gold" and row["index_type"] == "Baton" and row["bezel_color"] == "Black"
     assert set(row) >= set(HEADER)
+
+
+def test_descriptor_keyword_short_forms_idx_di_cr():
+    from intake_bot.item import review
+    cat = Catalog.load()
+    s = _line(cat, "1pcs RB Blk Bd blk dial blk idx grey crown black 1.350.000 G")
+    assert s and not s.problems, s and s.problems
+    f = s.lines[0].fields
+    assert (f.dial_color, f.index_color, f.crown_color) == ("Black", "Grey", "Black")
+    short = _line(cat, "1pcs RB Blk Bd blk di blk idx Baton grey cr rg 1.350.000 G").lines[0].fields
+    assert (short.dial_color, short.index_type, short.index_color, short.crown_color) == ("Black", "Baton", "Grey", "Rose Gold")
+    assert "diBLK-idxBTN-GRY-crRSG" in review(cat, short).name

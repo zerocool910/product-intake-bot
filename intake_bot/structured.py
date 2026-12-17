@@ -68,6 +68,10 @@ def _load_shorthand() -> dict:
 _SHORTHAND = _load_shorthand()
 
 
+# Descriptor keywords: the short forms are the ones printed in names / SKUs (bz, di, idx, cr).
+_KEYWORD = {"idx": "index", "di": "dial", "cr": "crown"}
+
+
 def _norm(word: str) -> str:
     return word.lower().strip(",;")
 
@@ -180,7 +184,7 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
 
     # dial / crown / index identifiers, then gender and price in either order
     while words:
-        w = _norm(words[0])
+        w = _KEYWORD.get(_norm(words[0]), _norm(words[0]))   # idx = index, di = dial, cr = crown
         if w in ("bz", "bezel") and len(words) > 1:
             col, rest = _take_color(catalog, words[1:])
             if col:
