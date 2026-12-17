@@ -29,6 +29,9 @@ class FakeWorksheet:
 
     def get_all_records(self, expected_headers=None):
         head = self.rows[0] if self.rows else HEADER
+        if expected_headers is not None and not all(h in head for h in expected_headers):   # as gspread does
+            raise gspread.GSpreadException("the given 'expected_headers' contains unknown headers: "
+                                           f"{set(expected_headers) - set(head)}")
         return [dict(zip(head, r)) for r in self.rows[1:]]
 
     def append_row(self, values, value_input_option=None):
@@ -161,3 +164,15 @@ def test_fresh_tab_renames_the_month_tab_and_starts_an_empty_one():
     assert old2 == "Intake 2026-11 test 2"
     old3, _ = sheet.fresh_tab()
     assert old3.startswith("Intake 2026-11 (old 26-11 ")
+
+
+def test_reading_a_tab_with_an_older_header_extends_it_instead_of_failing():
+    """A new column ships (barcode, bezel_color): a month tab nothing has written to yet must still
+    be readable (revoke, history), not raise 'unknown headers'."""
+    sheet = FakeSheet(date(2026, 12, 16))
+    old = sheet.book.add_worksheet("Intake 2026-12", 1000, 10)
+    old.rows = [HEADER[:-2], ["x"] * (len(HEADER) - 2)]
+    old.rows[1][HEADER.index("intake_id")] = "20261216-aaaaaa-1"
+    assert sheet.find_rows({"20261216-aaaaaa-1"})[0]["intake_id"] == "20261216-aaaaaa-1"
+    assert old.rows[0] == HEADER                                   # header extended in place
+    assert [r["intake_id"] for r in sheet._history()] == ["20261216-aaaaaa-1"]

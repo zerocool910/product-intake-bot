@@ -870,7 +870,7 @@ class IntakeBot(SalesMixin):
     async def _revoke_plan(self, target: str) -> tuple[list[tuple[Intake, str, dict | None]], list[str]]:
         """[(item, what to do, located row)], plus warnings."""
         items = self._revoke_targets(target)
-        ids = {i.id for i in items}
+        ids = {i.id for i in items if i.status != "staged"}     # staged items were never written to the sheet
         rows = {str(r["intake_id"]): r for r in await asyncio.to_thread(self.sheet.find_rows, ids)} if ids else {}
         plan, warnings = [], []
         today = self.sheet.today().isoformat()

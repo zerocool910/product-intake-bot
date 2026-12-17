@@ -116,15 +116,24 @@ class Sheet:
     def _history(self) -> list[dict]:
         """Rows from ALL month tabs ("<prefix> YYYY-MM"), oldest first, each
         with "_tab". Used where a decision depends on earlier months too."""
-        pattern = re.compile(rf"^{re.escape(self.prefix)} \d{{4}}-\d{{2}}$")
         rows: list[dict] = []
-        for ws in sorted((w for w in self.book.worksheets() if pattern.match(w.title)), key=lambda w: w.title):
+        for ws in self._month_tabs():
             rows += [{**r, "_tab": ws.title} for r in ws.get_all_records(expected_headers=HEADER)]
         return rows
 
     def _month_tabs(self) -> list[gspread.Worksheet]:
+        """Every month tab, each with its header brought up to date first: reads expect all of
+        HEADER, and gspread refuses a tab whose header lacks one of them. Only `current()` used
+        to extend a header, so after a new column shipped (barcode, bezel_color) any read of a
+        tab nothing had written to yet (revoke, history) failed until the first write."""
         pattern = re.compile(rf"^{re.escape(self.prefix)} \d{{4}}-\d{{2}}$")
-        return sorted((w for w in self.book.worksheets() if pattern.match(w.title)), key=lambda w: w.title)
+        tabs = sorted((w for w in self.book.worksheets() if pattern.match(w.title)), key=lambda w: w.title)
+        ready = self.__dict__.setdefault("_ready_tabs", set())
+        for ws in tabs:
+            if ws.title not in ready:
+                self._ensure_header(ws)
+                ready.add(ws.title)
+        return tabs
 
     def find_rows(self, intake_ids: set[str]) -> list[dict]:
         """Rows (any month tab) whose intake_id is in `intake_ids`, each with
