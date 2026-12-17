@@ -238,13 +238,10 @@ def parse_line(catalog: Catalog, brand, ref: str, raw: str) -> tuple[Line | None
             problems.append(f"'{words[0]}' not understood")
         words = words[1:]
     # The Unique Descriptor is cumulative (accounting ProductNamingService): bezel stands alone,
-    # dial -> index type -> crown each need the one before.
+    # index needs a dial before it; bezel and crown stand alone (accounting 056dabc).
     has_index = data.get("index_type") or data.get("index_color")
     if has_index and not data.get("dial_color"):
         problems.append("index needs a dial colour first (descriptor order: dial, then index, then crown)")
-    if data.get("crown_color") and not has_index:
-        problems.append("crown needs dial colour and an index (type and/or colour) first (order: dial, index, crown), "
-                        "e.g. \"dial White index Baton crown Rose Gold\"")
     if "gender" not in data:
         problems.append("gender (G / L) is missing")
     if "supplied_price" not in data:

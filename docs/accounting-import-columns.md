@@ -1,7 +1,7 @@
 # Accounting import columns (mirror)
 
 **Source of truth:** `globaltimecollection-accounting/docs/product-import-template.md`
-and `app/Services/ProductImportService.php` (checked at `b7e4b25`)
+and `app/Services/ProductImportService.php` (checked at `056dabc`)
 (the `/products-import` Excel importer). This is a copy so this repo is
 self-contained. If the accounting side changes, update this file,
 `IMPORT_COLUMNS` in `intake_bot/item.py`, and `review()` in the same file.
@@ -22,7 +22,7 @@ and cost/selling price from these columns. They are not typed in directly.
 | `dial_color` | No | Color name. Start of the cumulative part of the Unique Descriptor (after the bezel). |
 | `index_type` | No | Index Type name. The index segment needs `dial_color` first; `index_type` and `index_color` are not required together, either alone is enough. |
 | `index_color` | No | Since `b7e4b25`. Color name (same lookup as the other colour columns). Lets the index segment carry a colour (e.g. Rose Gold markers), alone or with `index_type`. |
-| `crown_color` | No | Color name. Only if `index_type` and/or `index_color` is given. |
+| `crown_color` | No | Since `056dabc`. Color name. Stands on its own, like `bezel_color`; no `dial_color` or index needed. |
 | `ref_code` | Only for AC/Expedition/Christophe Arden | Owner-invented reference number (e.g. `AE1200`). |
 | `manufacturer_sku` | Every other brand | Used directly as `Kode Barang`, e.g. `SRPD53K1`. |
 | `supplied_price` | Unless the brand is SALE-only | HLB for a List-scheme brand, HBB for a Nett-scheme brand. |
@@ -80,6 +80,13 @@ Name: `idxBTN`, `idxRSG`, `idxBTN-RSG`; AC/EXP/CA SKU: `idxBTN`, `idx20`,
 byte-identical to before. Watches differing only by index colour are separate
 products. Caption: `index Baton`, `index RG`, `index Baton RG`. The bot writes
 `index_color` after `bezel_color` at the end of the month tab.
+
+## Crown stands alone (since accounting `056dabc`)
+
+`crown_color` no longer needs a dial or an index. Order stays bezel → dial →
+index → crown: crown only `crRSG` / `cr20`; bezel + crown `bzBLK-crRSG` /
+`bz02cr20`; bezel + dial + crown `bzBLK-diBLK-crRSG` / `bz02di02cr20`. The
+index segment still needs a dial. Existing combinations are unchanged.
 
 ## Read by the importer since accounting `8855f72`
 

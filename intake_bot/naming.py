@@ -36,15 +36,14 @@ def _check_descriptor_order(dial: Code | None, index: Code | None, crown: Code |
     if segment and not dial:
         raise NamingError("index_type / index_color need dial_color (Unique Descriptor is cumulative: "
                           "dial → index → crown)")
-    if crown and not segment:
-        raise NamingError("crown_color needs index_type or index_color (Unique Descriptor is cumulative: "
-                          "dial → index → crown)")
+    # The crown stands alone like the bezel (accounting 056dabc): no dial / index needed before it.
 
 
 def descriptor_for_name(dial: Code | None, index: Code | None, crown: Code | None,
                         bezel: Code | None = None, index_color: Code | None = None) -> str:
     """Unique Descriptor, highest order first: bezel, dial, index, crown. The bezel comes
-    first and stands alone (owner, 2026-12); dial -> index -> crown stay cumulative."""
+    first and stands alone (owner, 2026-12), and so does the crown (accounting 056dabc); an index segment
+    still needs a dial."""
     _check_descriptor_order(dial, index, crown, index_color)
     parts = []
     if bezel:

@@ -687,12 +687,22 @@ def test_every_unique_descriptor_is_read_and_named_in_order():
         assert in_sku in r.sku, (label, r.sku)
 
 
-def test_crown_needs_dial_and_index_like_accounting():
+def test_crown_stands_alone_like_accounting_056dabc():
+    from intake_bot.item import review
     cat = Catalog.load()
-    s = _line(cat, "1 pcs RB Black Bd Black crown RG 1.450.000 L")
-    assert any("crown needs dial colour and an index" in p for p in s.problems)
-    s = _line(cat, "1 pcs RB Black Bd Black dial White crown RG 1.450.000 L")
-    assert any("crown needs" in p for p in s.problems)
+    cases = {
+        "crown only": ("1 pcs RB Black Bd Black crown RG 1.450.000 L", "BLK. L", "crRSG", "cr20"),
+        "bezel + crown": ("1 pcs RB Black Bd Black Bz Blk crown RG 1.450.000 L", "bzBLK-crRSG", "bz02cr20"),
+        "bezel + dial + crown": ("1 pcs RB Black Bd Black Bz Blk dial Black crown RG 1.450.000 L",
+                                 "bzBLK-diBLK-crRSG", "bz02di02cr20"),
+    }
+    for label, (text, *want) in cases.items():
+        s = _line(cat, text)
+        assert s and not s.problems, (label, s and s.problems)
+        r = review(cat, s.lines[0].fields)
+        assert r.ok, (label, r.errors)
+        assert want[-2] in r.name and r.sku.endswith(want[-1]), (label, r.name, r.sku)
+    # the index segment still needs a dial
     s = _line(cat, "1 pcs RB Black Bd Black index Baton 1.450.000 L")
     assert any("index needs a dial colour first" in p for p in s.problems)
 
@@ -727,12 +737,10 @@ def test_index_segment_can_be_a_type_a_colour_or_both_like_accounting_b7e4b25():
     assert f.index_type == "Baton" and f.index_color == "Rose Gold"
 
 
-def test_index_colour_alone_needs_dial_and_crown_accepts_it():
+def test_index_colour_alone_needs_a_dial():
     cat = Catalog.load()
     s = _line(cat, "1 pcs RB Black Bd Black index RG 1.450.000 L")
     assert any("index needs a dial colour first" in p for p in s.problems)
-    s = _line(cat, "1 pcs RB Black Bd Black dial White crown RG 1.450.000 L")
-    assert any("crown needs" in p for p in s.problems)
     s = _line(cat, "1 pcs RB Black Bd Black dial White index Xyz 1.450.000 L")
     assert any("index 'Xyz' not recognised" in p for p in s.problems)
 
@@ -783,11 +791,13 @@ def test_free_text_caption_reads_bezel_dial_index_crown():
     assert g.crown_color is None and g.supplied_price == 1_200_000
 
 
-def test_crown_without_dial_and_index_is_blocked_not_silently_dropped():
+def test_the_ac9361lh_caption_gets_bezel_and_crown_in_name_and_sku():
     from intake_bot.caption import parse_caption
     from intake_bot.item import review
     cat = Catalog.load()
     f = parse_caption(cat, "AC 9361LH RB blk bd blk bz blk crown rg 1.200.000 L")
     assert f.bezel_color == "Black" and f.crown_color == "Rose Gold"
     r = review(cat, f)
-    assert not r.ok and any("crown_color needs" in e for e in r.errors)
+    assert r.ok and r.sku == "AC9361LHRB02C02Lbz02cr20" and " bzBLK-crRSG. L" in r.name
+    plain = review(cat, parse_caption(cat, "AC 9361LH RB blk bd blk 1.200.000 L"))
+    assert plain.sku == "AC9361LHRB02C02L"      # the other watch keeps its SKU

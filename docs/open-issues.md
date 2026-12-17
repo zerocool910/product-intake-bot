@@ -78,3 +78,6 @@ so they would need `manufacturer_sku` typed by hand until it does.
   colours, index types and genders. Bot side: `scripts/sync_codes.py --api | --file …` diffs and (with
   `--write`) rewrites those sections of `config/codes.yaml`; the dry run exits 1 on drift. Brands are not in
   the endpoint, so they stay on `check_accounting_seeders.py`.
+- **Crown stands alone** (resolved 2026-12-17, accounting `056dabc`). `crown_color` no longer needs a dial or
+  an index (`crRSG` / `cr20`, `bzBLK-crRSG` / `bz02cr20`); the index segment still needs a dial. Bot side:
+  the crown-needs-index check is gone from `naming.py` and the caption parser; mirror updated.
