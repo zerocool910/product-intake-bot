@@ -15,6 +15,7 @@ class Code:
     name: str
     code: str
     number: str | None = None  # colors only
+    added: bool = False  # added from Telegram (extras.py), not in config/codes.yaml
 
 
 @dataclass(frozen=True)

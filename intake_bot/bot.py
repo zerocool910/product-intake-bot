@@ -25,6 +25,7 @@ from .barcode import (choose as choose_barcode, from_text as barcode_from_text, 
                       scan as scan_barcodes, take_rec)
 from .caption import apply_sale_price, parse_caption
 from .catalog import Catalog
+from . import extras
 from .config import Settings, update_env
 from .item import DEFAULT_QUANTITY, ItemFields, auto_descriptor, review, sample_rows, to_import_row
 from .master import MasterUnavailable, ProductMaster, base_reference, match, parse_descriptor
@@ -262,6 +263,75 @@ class IntakeBot(SalesMixin):
                                  parse_mode=ParseMode.HTML, reply_markup=self.SESSION_KEYS)
         else:
             await self._show_menu(msg, user.first_name)
+
+    # ---------- colours and strap types ----------
+
+    @property
+    def _extras_path(self):
+        return self.s.data_dir / extras.FILE_NAME
+
+    async def colors_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if await self._allowed(update):
+            await update.effective_message.reply_text(
+                extras.listing(self.catalog, "colors") + "\n\nAdd one: <code>/addcolor RHD Rhodium</code>",
+                parse_mode=ParseMode.HTML)
+
+    async def straps_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if await self._allowed(update):
+            await update.effective_message.reply_text(
+                extras.listing(self.catalog, "strap_types") + "\n\nAdd one: <code>/addstrap TI Titanium Mesh</code>",
+                parse_mode=ParseMode.HTML)
+
+    _ADD_NOTE = ("⚠️ Add it in accounting too (Settings → same name, exactly), or rows using it won't import. "
+                 "Once accounting has it, tell the developer to put it in config/codes.yaml.")
+
+    async def _add_extra(self, update: Update, context: ContextTypes.DEFAULT_TYPE, kind: str, usage: str) -> None:
+        if not await self._allowed(update):
+            return
+        msg, args = update.effective_message, list(context.args or [])
+        if len(args) < 2:
+            await msg.reply_text(usage, parse_mode=ParseMode.HTML)
+            return
+        number = args.pop() if kind == "colors" and len(args) > 2 and re.fullmatch(r"\d{2}", args[-1]) else None
+        try:
+            row = extras.add(self.catalog, self._extras_path, kind, args[0], " ".join(args[1:]), number)
+        except extras.ExtraError as e:
+            await msg.reply_text(f"❌ {html.escape(str(e))}", parse_mode=ParseMode.HTML)
+            return
+        extra = f" (colour number {row.number}, used only for the AC/EXP/CA SKU preview)" if row.number else ""
+        await msg.reply_text(f"✅ Added <code>{row.code}</code> — {html.escape(row.name)}{extra}.\n\n{self._ADD_NOTE}",
+                             parse_mode=ParseMode.HTML)
+
+    async def addcolor_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self._add_extra(update, context, "colors",
+                              "Add a colour: <code>/addcolor CODE Name [number]</code>, e.g. "
+                              "<code>/addcolor RHD Rhodium</code>. Code = 3 letters. See them with /colors.")
+
+    async def addstrap_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self._add_extra(update, context, "strap_types",
+                              "Add a strap type / material: <code>/addstrap CODE Name</code>, e.g. "
+                              "<code>/addstrap TI Titanium Mesh</code>. Code = 2 letters. See them with /straps.")
+
+    async def _remove_extra(self, update: Update, context: ContextTypes.DEFAULT_TYPE, kind: str) -> None:
+        if not await self._allowed(update):
+            return
+        msg, key = update.effective_message, " ".join(context.args or [])
+        if not key:
+            await msg.reply_text("Type the code or name, e.g. <code>/delcolor RHD</code>. Only ones added in the bot "
+                                 "(➕) can be removed.", parse_mode=ParseMode.HTML)
+            return
+        try:
+            row = extras.remove(self.catalog, self._extras_path, kind, key)
+        except extras.ExtraError as e:
+            await msg.reply_text(f"❌ {html.escape(str(e))}", parse_mode=ParseMode.HTML)
+            return
+        await msg.reply_text(f"🗑 Removed <code>{row.code}</code> — {html.escape(row.name)}.", parse_mode=ParseMode.HTML)
+
+    async def delcolor_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self._remove_extra(update, context, "colors")
+
+    async def delstrap_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self._remove_extra(update, context, "strap_types")
 
     async def lookup_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if await self._allowed(update):
@@ -1615,6 +1685,7 @@ async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 def build_application(settings: Settings) -> Application:
     catalog = Catalog.load()
+    extras.apply(catalog, settings.data_dir / extras.FILE_NAME)
     store = Store(settings.data_dir / "intake.sqlite3")
     vision = Vision(catalog, settings.claude_model)
     sheet = Sheet(settings.google_credentials_file, settings.spreadsheet_id, settings.worksheet, settings.timezone)
@@ -1642,6 +1713,10 @@ def build_application(settings: Settings) -> Application:
                 BotCommand("end", "End intake and write to the sheet"),
                 BotCommand("cek", "Check a SKU or model, e.g. /cek AC 5014"),
                 BotCommand("revoke", "Undo a saved item or group by its id"),
+                BotCommand("colors", "List colours (code + name)"),
+                BotCommand("straps", "List strap types / materials (code + name)"),
+                BotCommand("addcolor", "Add a colour: /addcolor RHD Rhodium"),
+                BotCommand("addstrap", "Add a strap type: /addstrap TI Titanium Mesh"),
                 BotCommand("sheet", "Which spreadsheet the bot writes to"),
                 BotCommand("help", "Menu and help"),
             ])
@@ -1658,6 +1733,12 @@ def build_application(settings: Settings) -> Application:
     app.add_handler(CommandHandler(["cek", "check"], bot.lookup_command))
     app.add_handler(CommandHandler(["revoke", "batal"], bot.revoke_command))
     app.add_handler(CommandHandler(["rekap", "recap", "staged"], bot.recap_command))
+    app.add_handler(CommandHandler(["colors", "colours", "warna"], bot.colors_command))
+    app.add_handler(CommandHandler(["straps", "materials", "bahan"], bot.straps_command))
+    app.add_handler(CommandHandler(["addcolor", "addcolour"], bot.addcolor_command))
+    app.add_handler(CommandHandler(["addstrap", "addmaterial"], bot.addstrap_command))
+    app.add_handler(CommandHandler(["delcolor", "delcolour"], bot.delcolor_command))
+    app.add_handler(CommandHandler(["delstrap"], bot.delstrap_command))
     app.add_handler(CommandHandler(["sheet", "file"], bot.sheet_command))
     app.add_handler(CommandHandler(["jual", "sales"], bot.sales_command))
     app.add_handler(CommandHandler(["laba", "profit"], bot.laba_command))

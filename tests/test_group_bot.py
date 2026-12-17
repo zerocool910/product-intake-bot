@@ -598,3 +598,61 @@ def test_unknown_colour_gets_a_did_you_mean_but_is_not_applied():
     s = parse_structured(Catalog.load(), "AC 2744BFR\n1 pcs RB Black Bd Black bz RH 1.450.000 L")
     msg = " ".join(s.problems)
     assert "'RH'" in msg and "did you mean RG (Rose Gold)" in msg
+
+
+def _cmd(bot, fn, *args):
+    Msg.out.clear()
+    run(getattr(bot, fn)(upd(Msg()), NS(args=list(args))))
+    return Msg.out[-1][0]
+
+
+def test_add_list_remove_colour_and_strap(tmp_path):
+    from intake_bot import extras
+    from intake_bot.structured import parse_structured
+    bot, _, _ = make_bot(tmp_path, [])
+    assert "WHT" in _cmd(bot, "colors_command") and "White" in Msg.out[-1][0]
+
+    out = _cmd(bot, "addcolor_command", "RHD", "Rhodium")
+    assert "Added RHD — Rhodium" in out and "colour number 24" in out and "accounting" in out
+    listed = _cmd(bot, "colors_command")
+    assert "RHD" in listed and "Rhodium" in listed and "➕" in listed
+
+    out = _cmd(bot, "addstrap_command", "TM", "Titanium", "Mesh")
+    assert "Added TM — Titanium Mesh" in out
+    assert "TM" in _cmd(bot, "straps_command")
+
+    # usable in the caption pattern right away (and by the vision prompt's list)
+    s = parse_structured(bot.catalog, "AC 1007\n1 pcs TM Rhodium Bd Rhodium L 1.000.000")
+    assert s and not s.problems, s and s.problems
+    assert "Rhodium" in bot.catalog.colors.names()
+
+    # survives a restart
+    from intake_bot.catalog import Catalog
+    fresh = Catalog.load()
+    extras.apply(fresh, tmp_path / extras.FILE_NAME)
+    assert fresh.colors.get("RHD") and fresh.strap_types.get("TM")
+
+    assert "Removed RHD" in _cmd(bot, "delcolor_command", "RHD")
+    assert not bot.catalog.colors.get("RHD")
+
+
+def test_add_rejects_duplicates_bad_codes_and_removing_accounting_rows(tmp_path):
+    bot, _, _ = make_bot(tmp_path, [])
+    assert "Already there: BLK — Black" in _cmd(bot, "addcolor_command", "XYZ", "black")
+    assert "Already there" in _cmd(bot, "addcolor_command", "BLK", "Jet")
+    assert "3 letters" in _cmd(bot, "addcolor_command", "RH", "Rhodium")
+    assert "2 letters" in _cmd(bot, "addstrap_command", "TIT", "Titan")
+    assert "comes from the accounting tables" in _cmd(bot, "delcolor_command", "BLK")
+    assert "Add a colour" in _cmd(bot, "addcolor_command", "RHD")
+    assert not (tmp_path / "extra_codes.yaml").exists()
+
+
+def test_a_row_later_added_to_config_wins_over_the_bot_copy(tmp_path):
+    from intake_bot import extras
+    bot, _, _ = make_bot(tmp_path, [])
+    _cmd(bot, "addcolor_command", "BNZ", "Bronze")
+    cat = Catalog.load()
+    cat.colors = type(cat.colors)(cat.colors.items + [type(cat.colors.items[0])(name="Bronze", code="BRZ", number="24")])
+    extras.apply(cat, tmp_path / extras.FILE_NAME)
+    assert [c.code for c in cat.colors.items if c.name == "Bronze"] == ["BRZ"]
+    assert cat.colors.get("BNZ") is None
